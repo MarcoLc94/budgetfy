@@ -401,8 +401,33 @@ class Strings {
       isEn ? 'Delete recurring series?' : '¿Eliminar serie recurrente?';
   String deleteSeriesBody(String desc, int n) =>
       isEn
-          ? '"$desc" and its $n ${n == 1 ? 'movement' : 'movements'} will be deleted. This action cannot be undone.'
-          : 'Se eliminará "$desc" con sus $n ${n == 1 ? 'movimiento' : 'movimientos'}. Esta acción no se puede deshacer.';
+          ? '"$desc" will be deleted with all its payments, in every year. This action cannot be undone.'
+          : 'Se eliminará "$desc" con todos sus pagos, de todos los años. Esta acción no se puede deshacer.';
+  String get viewDetails => isEn ? 'View details' : 'Ver detalles';
+  String get nextPayment => isEn ? 'Next payment' : 'Próximo pago';
+  String inDays(int n) =>
+      n == 0
+          ? (isEn ? 'today' : 'hoy')
+          : n == 1
+          ? (isEn ? 'tomorrow' : 'mañana')
+          : (isEn ? 'in $n days' : 'en $n días');
+  String get upcomingPayments => isEn ? 'Upcoming payments' : 'Próximos pagos';
+  String get noUpcoming => isEn ? 'No upcoming payments' : 'Sin pagos próximos';
+  String get startsOn => isEn ? 'Starts' : 'Inicio';
+  String get endsOn => isEn ? 'Until' : 'Hasta';
+  String get frequency => isEn ? 'Frequency' : 'Frecuencia';
+  String get weekendRule => isEn ? 'Weekends' : 'Fin de semana';
+  String get weekendExact =>
+      isEn
+          ? 'Exact day, even on weekends'
+          : 'El día exacto, aunque sea fin de semana';
+  String get weekendFriday =>
+      isEn ? 'Sat/Sun → previous Friday' : 'Sáb/dom → viernes anterior';
+  String thisYearLabel(int y) => isEn ? 'In $y' : 'En $y';
+  String get paymentsLabel => isEn ? 'Payments' : 'Pagos';
+  String get editFromNext =>
+      isEn ? 'Edit from next payment' : 'Editar desde el próximo pago';
+  String get deleteSeries => isEn ? 'Delete series' : 'Eliminar serie';
   String get deleteEverything => isEn ? 'Delete all' : 'Eliminar todo';
 
   // ── Settings ──

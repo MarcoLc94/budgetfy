@@ -1,5 +1,7 @@
 import 'package:budgetfy/core/app_theme.dart';
 import 'package:budgetfy/models/transaction.dart';
+import 'package:budgetfy/models/concept.dart';
+import 'package:budgetfy/providers/concept_provider.dart';
 import 'package:budgetfy/providers/finance_provider.dart';
 import 'package:budgetfy/providers/settings_provider.dart';
 import 'package:budgetfy/screens/recurring_list.dart';
@@ -62,14 +64,45 @@ void main() {
         providers: [
           ChangeNotifierProvider.value(value: st),
           ChangeNotifierProvider.value(value: finance),
+          ChangeNotifierProvider.value(
+            value: ConceptProvider.withConcepts([
+              for (final n in kDefaultIncomeCategories)
+                Concept(name: n, isIncome: true, isSystem: true),
+            ]),
+          ),
         ],
         child: MaterialApp(theme: AppTheme.dark, home: const RecurringList()),
       ));
       await tester.pump();
 
       expect(find.textContaining('Sueldo de la empresa'), findsOneWidget);
+      expect(find.byIcon(Icons.more_vert), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+
+      // ⋮ → Ver detalles muestra toda la información de la serie.
+      await tester.tap(find.byIcon(Icons.more_vert).last); // "Sueldo…" (orden alfabético)
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ver detalles'));
+      await tester.pumpAndSettle();
+      expect(find.text('Próximo pago'), findsWidgets);
       expect(find.text('2 días antes'), findsOneWidget);
-      expect(find.byIcon(Icons.delete_outline), findsNWidgets(2));
+      expect(find.text('Sáb/dom → viernes anterior'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Más abajo: próximos pagos, editar y eliminar.
+      final sheetList = find.byType(ListView).last;
+      await tester.dragUntilVisible(
+          find.text('Editar desde el próximo pago'), sheetList,
+          const Offset(0, -150));
+      await tester.pumpAndSettle();
+      expect(find.text('PRÓXIMOS PAGOS'), findsOneWidget);
+      expect(find.text('Eliminar serie'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // "Editar desde el próximo pago" abre la hoja de edición.
+      await tester.tap(find.text('Editar desde el próximo pago'));
+      await tester.pumpAndSettle();
+      expect(find.text('Editar Transacción'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.runAsync(DatabaseService.closeForTest);
