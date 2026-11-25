@@ -86,4 +86,24 @@ void main() {
     await st.load();
     expect(st.dashCalendar, isTrue);
   });
+
+  testWidgets('tocar Ingresos/Gastos en la card muestra su lista y regresa',
+      (tester) async {
+    await pumpCustom(tester, DateTime(2026, 11, 15), DateTime(2026, 12, 14));
+    expect(find.text('Noviembre 2026'), findsOneWidget);
+
+    await tester.tap(find.text('Ingresos'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Noviembre 2026'), findsNothing); // ya no el calendario
+    expect(find.textContaining('Ingresos · 0 movimientos'), findsOneWidget);
+
+    await tester.tap(find.text('Gastos'));
+    await tester.pump();
+    expect(find.textContaining('Gastos · 0 movimientos'), findsOneWidget);
+
+    await tester.tap(find.text('Gastos')); // otra vez: regresa
+    await tester.pump();
+    expect(find.text('Noviembre 2026'), findsOneWidget);
+  });
 }

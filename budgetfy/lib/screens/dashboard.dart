@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import '../core/app_strings.dart';
 import '../core/app_theme.dart';
 import '../core/period.dart';
+import '../core/period_format.dart';
 import '../models/transaction.dart';
 import '../providers/finance_provider.dart';
 import '../providers/settings_provider.dart';
@@ -11,7 +11,6 @@ import '../widgets/common/add_transaction_sheet.dart';
 import '../widgets/common/paid_chip.dart';
 import 'day_detail.dart';
 import 'month_detail.dart';
-import 'month_type_detail.dart';
 import 'period_detail.dart';
 import 'profile.dart';
 import 'recurring_list.dart';
@@ -23,30 +22,6 @@ const _weekendAmber = Color(0xFFFFB347);
 /// Página que representa el periodo actual en el PageView de periodos; deja
 /// deslizar hacia atrás y adelante sin límite práctico.
 const _kBasePage = 100000;
-
-/// Texto corto de un periodo: «16–30 nov», «28 dic – 3 ene 2027»,
-/// «Noviembre 2026», «Mié 25 nov».
-String periodRangeLabel(Strings s, Period p, PeriodType t) {
-  final now = DateTime.now();
-  String md(DateTime d) =>
-      '${d.day} ${s.monthsShort[d.month - 1].toLowerCase()}';
-  final yearSuffix =
-      (p.start.year != now.year || p.end.year != now.year)
-          ? ' ${p.end.year}'
-          : '';
-  switch (t) {
-    case PeriodType.daily:
-      return '${s.daysShort[p.start.weekday - 1]} ${md(p.start)}$yearSuffix';
-    case PeriodType.monthly:
-      return '${s.monthsFull[p.start.month - 1]} ${p.start.year}';
-    default:
-      if (p.start.month == p.end.month && p.start.year == p.end.year) {
-        return '${p.start.day}–${p.end.day} '
-            '${s.monthsShort[p.start.month - 1].toLowerCase()}$yearSuffix';
-      }
-      return '${md(p.start)} – ${md(p.end)}$yearSuffix';
-  }
-}
 
 class Dashboard extends StatefulWidget {
   const Dashboard({super.key});
@@ -64,6 +39,13 @@ class _DashboardState extends State<Dashboard> {
   PageController? _pager;
   String? _pagerKey;
   int _offset = 0; // 0 = periodo que contiene hoy
+
+  /// null = vista normal; true/false = lista de ingresos/gastos del periodo
+  /// (al tocar la píldora correspondiente de la card de balance).
+  bool? _typeFilter;
+
+  void _toggleFilter(bool isIncome) =>
+      setState(() => _typeFilter = _typeFilter == isIncome ? null : isIncome);
 
   @override
   void initState() {
@@ -240,12 +222,33 @@ class _DashboardState extends State<Dashboard> {
                           period: period,
                           type: settings.dashPeriod,
                           transactions: periodTxs,
+                          selected: _typeFilter,
+                          onPillTap: _toggleFilter,
                         ),
               ),
               SliverToBoxAdapter(
                 child: _buildViewRow(settings, finance, monthGrid, period),
               ),
-              if (monthGrid)
+              if (_typeFilter != null)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                  sliver: SliverList(
+                    delegate: SliverChildListDelegate(
+                      _typeListItems(
+                        settings,
+                        finance,
+                        monthGrid
+                            ? Period(
+                              DateTime(finance.year, _summaryMonth, 1),
+                              DateTime(finance.year, _summaryMonth + 1, 0),
+                            )
+                            : period,
+                        _typeFilter!,
+                      ),
+                    ),
+                  ),
+                )
+              else if (monthGrid)
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
                   sliver: _buildMonthGrid(finance),
@@ -324,6 +327,145 @@ class _DashboardState extends State<Dashboard> {
         );
       },
     );
+  }
+
+  /// Ingresos o gastos del periodo, agrupados por fecha (más antiguo
+  /// primero). Tocar un movimiento lo abre para editarlo.
+  List<Widget> _typeListItems(
+    SettingsProvider st,
+    FinanceProvider finance,
+    Period p,
+    bool isIncome,
+  ) {
+    final s = st.strings;
+    final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
+    final color = isIncome ? AppColors.incomeGreen : AppColors.expenseRed;
+    final txs =
+        finance.transactionsIn(p).where((t) => t.isIncome == isIncome).toList()
+          ..sort((a, b) => a.date.compareTo(b.date));
+    final total = txs.fold(0.0, (a, t) => a + t.amount);
+    final pending = txs
+        .where((t) => !t.isPaid)
+        .fold(0.0, (a, t) => a + t.amount);
+
+    final items = <Widget>[
+      Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(
+          children: [
+            Icon(
+              isIncome
+                  ? Icons.arrow_upward_rounded
+                  : Icons.arrow_downward_rounded,
+              color: color,
+              size: 16,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${isIncome ? s.income : s.expenses} · '
+                    '${s.movementsCount(txs.length)}',
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (pending > 0)
+                    Text(
+                      '${s.pendingLabel(isIncome)}: ${fmt.format(pending)}',
+                      style: const TextStyle(
+                        color: _weekendAmber,
+                        fontSize: 11,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Text(
+              fmt.format(total),
+              style: TextStyle(
+                color: color,
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.close, size: 18, color: AppColors.textSecondary),
+              onPressed: () => setState(() => _typeFilter = null),
+            ),
+          ],
+        ),
+      ),
+    ];
+
+    if (txs.isEmpty) {
+      items.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 32),
+          child: Center(
+            child: Text(
+              isIncome ? s.noIncomeRegistered : s.noExpensesRegistered,
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+            ),
+          ),
+        ),
+      );
+      return items;
+    }
+
+    DateTime? currentDay;
+    for (final t in txs) {
+      final d = dayOf(t.date);
+      if (d != currentDay) {
+        currentDay = d;
+        final dayTotal = txs
+            .where((x) => dayOf(x.date) == d)
+            .fold(0.0, (a, x) => a + x.amount);
+        items.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 6),
+            child: Row(
+              children: [
+                Text(
+                  '${s.daysShort[d.weekday - 1]} ${d.day} '
+                  '${s.monthsShort[d.month - 1].toLowerCase()}',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  fmt.format(dayTotal),
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      items.add(
+        _MiniTxRow(
+          transaction: t,
+          onTap:
+              () => AddTransactionSheet.show(
+                context,
+                finance,
+                initialTransaction: t,
+              ),
+        ),
+      );
+    }
+    return items;
   }
 
   SliverAppBar _buildAppBar(
@@ -492,7 +634,7 @@ class _DashboardState extends State<Dashboard> {
     return Column(
       children: [
         SizedBox(
-          height: 212,
+          height: 218,
           child: PageView.builder(
             controller: _summaryController,
             itemCount: 12,
@@ -575,18 +717,8 @@ class _DashboardState extends State<Dashboard> {
                           label: s.income,
                           value: fmt.format(monthData.income),
                           color: AppColors.incomeGreen,
-                          onTap:
-                              () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder:
-                                      (_) => MonthTypeDetail(
-                                        month: month,
-                                        year: finance.year,
-                                        isIncome: true,
-                                      ),
-                                ),
-                              ),
+                          selected: _typeFilter == true,
+                          onTap: () => _toggleFilter(true),
                         ),
                         const SizedBox(width: 8),
                         _SummaryPill(
@@ -594,18 +726,8 @@ class _DashboardState extends State<Dashboard> {
                           label: s.expenses,
                           value: fmt.format(monthData.expenses),
                           color: AppColors.expenseRed,
-                          onTap:
-                              () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder:
-                                      (_) => MonthTypeDetail(
-                                        month: month,
-                                        year: finance.year,
-                                        isIncome: false,
-                                      ),
-                                ),
-                              ),
+                          selected: _typeFilter == false,
+                          onTap: () => _toggleFilter(false),
                         ),
                       ],
                     ),
@@ -844,11 +966,15 @@ class _PeriodSummaryCard extends StatelessWidget {
   final Period period;
   final PeriodType type;
   final List<Transaction> transactions;
+  final bool? selected;
+  final void Function(bool isIncome) onPillTap;
 
   const _PeriodSummaryCard({
     required this.period,
     required this.type,
     required this.transactions,
+    required this.selected,
+    required this.onPillTap,
   });
 
   @override
@@ -937,6 +1063,8 @@ class _PeriodSummaryCard extends StatelessWidget {
                 label: s.income,
                 value: fmt.format(income),
                 color: AppColors.incomeGreen,
+                selected: selected == true,
+                onTap: () => onPillTap(true),
               ),
               const SizedBox(width: 8),
               _SummaryPill(
@@ -944,6 +1072,8 @@ class _PeriodSummaryCard extends StatelessWidget {
                 label: s.expenses,
                 value: fmt.format(expenses),
                 color: AppColors.expenseRed,
+                selected: selected == false,
+                onTap: () => onPillTap(false),
               ),
             ],
           ),
@@ -1032,7 +1162,8 @@ class _ListPage extends StatelessWidget {
 
 class _MiniTxRow extends StatelessWidget {
   final Transaction transaction;
-  const _MiniTxRow({required this.transaction});
+  final VoidCallback? onTap;
+  const _MiniTxRow({required this.transaction, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -1047,6 +1178,7 @@ class _MiniTxRow extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap:
+              onTap ??
               () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => DayDetail(date: t.date)),
@@ -1649,12 +1781,14 @@ class _SummaryPill extends StatelessWidget {
   final String value;
   final Color color;
   final VoidCallback? onTap;
+  final bool selected;
   const _SummaryPill({
     required this.icon,
     required this.label,
     required this.value,
     required this.color,
     this.onTap,
+    this.selected = false,
   });
 
   @override
@@ -1665,8 +1799,12 @@ class _SummaryPill extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: Colors.black26,
+            color: selected ? Colors.black45 : Colors.black26,
             borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? color : Colors.transparent,
+              width: 1.2,
+            ),
           ),
           child: Row(
             children: [
@@ -1696,10 +1834,10 @@ class _SummaryPill extends StatelessWidget {
                 ),
               ),
               if (onTap != null)
-                const Icon(
-                  Icons.chevron_right,
-                  color: Colors.white30,
-                  size: 14,
+                Icon(
+                  selected ? Icons.expand_less : Icons.expand_more,
+                  color: selected ? color : Colors.white30,
+                  size: 16,
                 ),
             ],
           ),

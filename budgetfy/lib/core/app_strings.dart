@@ -153,6 +153,11 @@ class Strings {
   String get changePayday =>
       isEn ? 'Change payday' : 'Cambiar día de pago';
 
+  // ── Period income/expense detail ──
+  String movementsCount(int n) => isEn
+      ? '$n ${n == 1 ? 'movement' : 'movements'}'
+      : '$n ${n == 1 ? 'movimiento' : 'movimientos'}';
+
   // ── Custom period ──
   String get period => isEn ? 'Period' : 'Periodo';
   String get customPeriod => isEn ? 'Custom period' : 'Periodo personalizado';
