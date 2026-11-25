@@ -9,6 +9,7 @@ import '../providers/finance_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/database_service.dart';
 import '../widgets/common/add_transaction_sheet.dart';
+import '../widgets/common/paid_chip.dart';
 import 'day_detail.dart';
 
 const _kStart = 'period_start';
@@ -82,6 +83,8 @@ class _PeriodDetailState extends State<PeriodDetail> {
   Future<void> _reload() async {
     final start = _start;
     final end = _end;
+    // Las series recurrentes se generan por año: asegurar los años del rango.
+    await DatabaseService.ensureRecurringForRange(start, end);
     final txs = await DatabaseService.getByRange(start, end);
     final carry = await DatabaseService.balanceBefore(start);
     if (!mounted || start != _start || end != _end) return;
@@ -150,6 +153,12 @@ class _PeriodDetailState extends State<PeriodDetail> {
         _txs.where((t) => t.isIncome).fold(0.0, (a, t) => a + t.amount);
     final expenses =
         _txs.where((t) => !t.isIncome).fold(0.0, (a, t) => a + t.amount);
+    final toPay = _txs
+        .where((t) => !t.isIncome && !t.isPaid)
+        .fold(0.0, (a, t) => a + t.amount);
+    final toCollect = _txs
+        .where((t) => t.isIncome && !t.isPaid)
+        .fold(0.0, (a, t) => a + t.amount);
     final opening = _carry ? _carryAmount : 0.0;
     final diff = opening + income - expenses;
 
@@ -173,8 +182,6 @@ class _PeriodDetailState extends State<PeriodDetail> {
         lowestDay = d;
       }
     }
-
-    final crossesYear = _start.year != _end.year;
 
     return Scaffold(
       backgroundColor: AppColors.darkBg,
@@ -204,7 +211,8 @@ class _PeriodDetailState extends State<PeriodDetail> {
             onPreset: _applyPreset,
           ),
           const SizedBox(height: 12),
-          _buildSummary(s, fmt, income, expenses, diff, lowest, lowestDay),
+          _buildSummary(s, fmt, income, expenses, diff, lowest, lowestDay,
+              toPay, toCollect),
           const SizedBox(height: 8),
           _CarryToggle(
             value: _carry,
@@ -215,13 +223,6 @@ class _PeriodDetailState extends State<PeriodDetail> {
               _persist();
             },
           ),
-          if (crossesYear) ...[
-            const SizedBox(height: 8),
-            Text(
-              s.otherYearHint,
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
-            ),
-          ],
           const SizedBox(height: 12),
           if (_loading)
             const Padding(
@@ -267,6 +268,8 @@ class _PeriodDetailState extends State<PeriodDetail> {
     double diff,
     double? lowest,
     DateTime? lowestDay,
+    double toPay,
+    double toCollect,
   ) {
     final isPositive = diff > 0;
     final isNegative = diff < 0;
@@ -358,6 +361,23 @@ class _PeriodDetailState extends State<PeriodDetail> {
               ),
             ],
           ),
+          if (toPay > 0 || toCollect > 0) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Icon(Icons.schedule_rounded,
+                    color: Color(0xFFFFB347), size: 14),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    '${s.toPay}: ${fmt.format(toPay)}   ·   '
+                    '${s.toCollect}: ${fmt.format(toCollect)}',
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -674,6 +694,8 @@ class _PeriodDayTile extends StatelessWidget {
                             ),
                           ),
                         ),
+                        PaidChip(transaction: t),
+                        const SizedBox(width: 8),
                         Text(
                           '${t.isIncome ? '+' : '-'}${fmt.format(t.amount)}',
                           style: TextStyle(

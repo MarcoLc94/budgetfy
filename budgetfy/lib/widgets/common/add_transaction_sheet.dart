@@ -69,6 +69,10 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
   bool _isRecurring = false;
   RecurringType _recurringType = RecurringType.monthly;
   bool _saving = false;
+  late bool _isPaid;
+  // Si el usuario tocó el interruptor, ya no se recalcula al cambiar la fecha.
+  bool _paidTouched = false;
+  DateTime? _until;
 
   bool get _isEditMode => widget.initialTransaction != null;
 
@@ -88,8 +92,11 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       _isRecurring = t.isRecurring;
       _recurringType = t.recurringType;
       _intervalController.text = t.recurringIntervalDays.toString();
+      _isPaid = t.isPaid;
+      _paidTouched = true;
     } else {
       _selectedDate = widget.initialDate ?? DateTime.now();
+      _isPaid = defaultPaidFor(_selectedDate);
       _isIncome = widget.initialIsIncome;
       _selectedCategory =
           _isIncome ? _incomeCategories.first : _expenseCategories.first;
@@ -130,8 +137,63 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
         child: child!,
       ),
     );
-    if (picked != null) setState(() => _selectedDate = picked);
+    if (picked != null) {
+      setState(() {
+        _selectedDate = picked;
+        if (!_paidTouched) _isPaid = defaultPaidFor(picked);
+        if (_until != null && _until!.isBefore(picked)) _until = picked;
+      });
+    }
   }
+
+  Future<void> _pickUntil() async {
+    final base = _until ?? DateTime(_selectedDate.year, 12, 31);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: base.isBefore(_selectedDate) ? _selectedDate : base,
+      firstDate: _selectedDate,
+      lastDate: DateTime(2100),
+    );
+    if (picked != null) setState(() => _until = picked);
+  }
+
+  /// Pregunta si un cambio aplica solo a esta repetición o a las siguientes.
+  /// Devuelve null si el usuario cancela.
+  Future<_Scope?> _askScope(String title) {
+    final s = context.read<SettingsProvider>().strings;
+    return showDialog<_Scope>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surfaceBg,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(title, style: TextStyle(color: AppColors.textPrimary)),
+        content: Text(
+          s.recurringEditHint,
+          style: TextStyle(color: AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.cancel,
+                style: TextStyle(color: AppColors.textSecondary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _Scope.one),
+            child: Text(s.onlyThisOne),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _Scope.following),
+            child: Text(s.thisAndFollowing,
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  bool get _isSeriesInstance =>
+      widget.initialTransaction?.isRecurring == true &&
+      widget.initialTransaction?.recurringGroupId != null;
 
   Future<void> _save() async {
     final desc = _descController.text.trim();
@@ -150,7 +212,11 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
     setState(() => _saving = true);
 
     try {
-      await _persist(desc, amount);
+      final done = await _persist(desc, amount);
+      if (!done) {
+        if (mounted) setState(() => _saving = false);
+        return;
+      }
     } catch (e) {
       debugPrint('Error guardando movimiento: $e');
       if (mounted) {
@@ -165,17 +231,33 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
     if (mounted) Navigator.of(context).pop();
   }
 
-  Future<void> _persist(String desc, double amount) async {
+  /// Guarda; devuelve false si el usuario canceló la pregunta de alcance.
+  Future<bool> _persist(String desc, double amount) async {
     if (_isEditMode) {
-      await widget.provider.update(
-        widget.initialTransaction!.copyWith(
-          description: desc,
-          amount: amount,
-          isIncome: _isIncome,
-          date: _selectedDate,
-          category: _selectedCategory,
-        ),
+      final original = widget.initialTransaction!;
+      final edited = original.copyWith(
+        description: desc,
+        amount: amount,
+        isIncome: _isIncome,
+        date: _selectedDate,
+        category: _selectedCategory,
+        isPaid: _isPaid,
       );
+      final seriesFieldsChanged = desc != original.description ||
+          amount != original.amount ||
+          _isIncome != original.isIncome ||
+          _selectedCategory != original.category;
+      if (_isSeriesInstance && seriesFieldsChanged) {
+        final scope = await _askScope(
+          context.read<SettingsProvider>().strings.applyChangesTitle,
+        );
+        if (scope == null) return false;
+        if (scope == _Scope.following) {
+          await widget.provider.updateSeriesFrom(edited);
+          return true;
+        }
+      }
+      await widget.provider.update(edited);
     } else {
       final interval = int.tryParse(_intervalController.text) ?? 7;
       await widget.provider.add(
@@ -188,13 +270,28 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
           isRecurring: _isRecurring,
           recurringType: _recurringType,
           recurringIntervalDays: interval > 0 ? interval : 1,
+          isPaid: _isPaid,
         ),
+        until: _isRecurring ? _until : null,
       );
     }
+    return true;
   }
 
   Future<void> _confirmDelete() async {
     final s = context.read<SettingsProvider>().strings;
+    if (_isSeriesInstance) {
+      final scope = await _askScope(s.deleteRecurringTitle);
+      if (scope == null || !mounted) return;
+      final t = widget.initialTransaction!;
+      if (scope == _Scope.following) {
+        await widget.provider.deleteSeriesFrom(t);
+      } else if (t.id != null) {
+        await widget.provider.delete(t.id!);
+      }
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -301,6 +398,37 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
             ),
             const SizedBox(height: 12),
             _DateField(date: _selectedDate, onTap: _pickDate),
+            // En una serie nueva cada repetición nace pagada o pendiente
+            // según su propia fecha, así que el interruptor no aplica.
+            if (_isEditMode || !_isRecurring) ...[
+              const SizedBox(height: 12),
+              _PaidToggle(
+                value: _isPaid,
+                label: s.alreadyPaidQuestion(_isIncome),
+                isIncome: _isIncome,
+                onChanged: (v) => setState(() {
+                  _isPaid = v;
+                  _paidTouched = true;
+                }),
+              ),
+            ],
+            if (_isSeriesInstance) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(Icons.repeat_rounded,
+                      size: 14, color: AppColors.textSecondary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      s.recurringEditHint,
+                      style: TextStyle(
+                          color: AppColors.textSecondary, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             if (!_isEditMode) ...[
               const SizedBox(height: 12),
               _RecurringToggle(
@@ -316,6 +444,9 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                         onTypeChanged: (t) =>
                             setState(() => _recurringType = t),
                         intervalController: _intervalController,
+                        until: _until,
+                        onUntilTap: _pickUntil,
+                        onNoEnd: () => setState(() => _until = null),
                       )
                     : const SizedBox.shrink(),
               ),
@@ -606,11 +737,17 @@ class _RecurringOptions extends StatelessWidget {
   final RecurringType selectedType;
   final void Function(RecurringType) onTypeChanged;
   final TextEditingController intervalController;
+  final DateTime? until;
+  final VoidCallback onUntilTap;
+  final VoidCallback onNoEnd;
 
   const _RecurringOptions({
     required this.selectedType,
     required this.onTypeChanged,
     required this.intervalController,
+    required this.until,
+    required this.onUntilTap,
+    required this.onNoEnd,
   });
 
   @override
@@ -700,11 +837,128 @@ class _RecurringOptions extends StatelessWidget {
             ],
           ),
         ],
+        const SizedBox(height: 10),
+        _UntilRow(until: until, onUntilTap: onUntilTap, onNoEnd: onNoEnd),
         const SizedBox(height: 4),
       ],
     );
   }
 }
+
+class _UntilRow extends StatelessWidget {
+  final DateTime? until;
+  final VoidCallback onUntilTap;
+  final VoidCallback onNoEnd;
+
+  const _UntilRow({
+    required this.until,
+    required this.onUntilTap,
+    required this.onNoEnd,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<SettingsProvider>().strings;
+    Widget chip(String label, bool selected, VoidCallback onTap) => Expanded(
+          child: GestureDetector(
+            onTap: onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+              decoration: BoxDecoration(
+                color: selected
+                    ? AppColors.primaryPurple.withValues(alpha: 0.2)
+                    : AppColors.cardBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: selected
+                      ? AppColors.primaryPurple.withValues(alpha: 0.7)
+                      : AppColors.divider,
+                ),
+              ),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected
+                      ? AppColors.lightPurple
+                      : AppColors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    return Row(
+      children: [
+        Text(
+          s.untilLabel,
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+        ),
+        const SizedBox(width: 10),
+        chip(s.noEnd, until == null, onNoEnd),
+        const SizedBox(width: 6),
+        chip(
+          until == null ? s.untilDate : s.longDate(until!),
+          until != null,
+          onUntilTap,
+        ),
+      ],
+    );
+  }
+}
+
+// ─── Paid toggle ──────────────────────────────────────────────────────────────
+
+class _PaidToggle extends StatelessWidget {
+  final bool value;
+  final String label;
+  final bool isIncome;
+  final void Function(bool) onChanged;
+
+  const _PaidToggle({
+    required this.value,
+    required this.label,
+    required this.isIncome,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isIncome ? AppColors.incomeGreen : AppColors.mintGreen;
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: SwitchListTile(
+        value: value,
+        onChanged: onChanged,
+        dense: true,
+        activeThumbColor: color,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        secondary: Icon(
+          value ? Icons.check_circle_rounded : Icons.schedule_rounded,
+          color: value ? color : AppColors.textSecondary,
+          size: 20,
+        ),
+        title: Text(
+          label,
+          style: TextStyle(
+            color: AppColors.textPrimary,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _Scope { one, following }
 
 // ─── Category chip ────────────────────────────────────────────────────────────
 

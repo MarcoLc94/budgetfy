@@ -16,6 +16,10 @@ class Transaction {
   final int recurringIntervalDays;
   final String? recurringGroupId;
 
+  /// Gasto ya pagado / ingreso ya recibido. Los movimientos a futuro nacen
+  /// pendientes para poder ver qué falta por pagar o cobrar.
+  final bool isPaid;
+
   const Transaction({
     this.id,
     required this.description,
@@ -27,6 +31,7 @@ class Transaction {
     this.recurringType = RecurringType.monthly,
     this.recurringIntervalDays = 7,
     this.recurringGroupId,
+    this.isPaid = true,
   });
 
   Map<String, dynamic> toMap() => {
@@ -40,6 +45,7 @@ class Transaction {
     'recurring_type': recurringType.name,
     'recurring_interval': recurringIntervalDays,
     'recurring_group_id': recurringGroupId,
+    'is_paid': isPaid ? 1 : 0,
   };
 
   factory Transaction.fromMap(Map<String, dynamic> map) => Transaction(
@@ -53,6 +59,7 @@ class Transaction {
     recurringType: _parseType(map['recurring_type'] as String?),
     recurringIntervalDays: (map['recurring_interval'] as int?) ?? 7,
     recurringGroupId: map['recurring_group_id'] as String?,
+    isPaid: (map['is_paid'] as int? ?? 1) == 1,
   );
 
   static RecurringType _parseType(String? value) => RecurringType.values
@@ -69,6 +76,7 @@ class Transaction {
     RecurringType? recurringType,
     int? recurringIntervalDays,
     String? recurringGroupId,
+    bool? isPaid,
   }) => Transaction(
     id: id ?? this.id,
     description: description ?? this.description,
@@ -80,5 +88,13 @@ class Transaction {
     recurringType: recurringType ?? this.recurringType,
     recurringIntervalDays: recurringIntervalDays ?? this.recurringIntervalDays,
     recurringGroupId: recurringGroupId ?? this.recurringGroupId,
+    isPaid: isPaid ?? this.isPaid,
   );
+}
+
+/// Un movimiento a futuro nace pendiente; hoy o antes, pagado.
+bool defaultPaidFor(DateTime date) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  return !DateTime(date.year, date.month, date.day).isAfter(today);
 }

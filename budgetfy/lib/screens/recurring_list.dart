@@ -184,7 +184,8 @@ class _RecurringCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      '${s.categoryLabel(t.category)} · ${s.frequencyLabel(t)}',
+                      '${s.categoryLabel(t.category)} · ${s.frequencyLabel(t)}'
+                      '${group.series == null ? '' : ' · ${group.series!.endDate == null ? s.noEndShort : s.untilShort(_shortDate(s, group.series!.endDate!))}'}',
                       style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 12,

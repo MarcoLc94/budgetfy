@@ -155,9 +155,57 @@ class Strings {
   String get noMovementsInPeriod => isEn
       ? 'No movements in this period'
       : 'No hay movimientos en este periodo';
-  String get otherYearHint => isEn
-      ? 'Recurring movements are only generated within the year they were created'
-      : 'Los recurrentes solo se generan dentro del año en que se crearon';
+
+  // ── Paid / pending ──
+  String paidLabel(bool isIncome) => isIncome
+      ? (isEn ? 'Received' : 'Recibido')
+      : (isEn ? 'Paid' : 'Pagado');
+  String pendingLabel(bool isIncome) => isIncome
+      ? (isEn ? 'To receive' : 'Por recibir')
+      : (isEn ? 'Pending' : 'Pendiente');
+  String alreadyPaidQuestion(bool isIncome) => isIncome
+      ? (isEn ? 'Already received' : 'Ya lo recibí')
+      : (isEn ? 'Already paid' : 'Ya lo pagué');
+  String get toPay => isEn ? 'To pay' : 'Por pagar';
+  String get toCollect => isEn ? 'To collect' : 'Por cobrar';
+  String get tapToToggle =>
+      isEn ? 'Tap the status to mark it' : 'Toca el estado para marcarlo';
+
+  // ── Recurring end / series edit ──
+  String get untilLabel => isEn ? 'Until' : 'Hasta';
+  String get noEnd => isEn ? 'No end' : 'Sin fin';
+  String get untilDate => isEn ? 'Until a date' : 'Hasta una fecha';
+  String untilShort(String date) => isEn ? 'until $date' : 'hasta $date';
+  String get noEndShort => isEn ? 'no end' : 'sin fin';
+  String get applyChangesTitle =>
+      isEn ? 'Apply changes to…' : '¿Aplicar cambios a…?';
+  String get deleteRecurringTitle =>
+      isEn ? 'Delete recurring movement' : 'Eliminar movimiento recurrente';
+  String get onlyThisOne => isEn ? 'Only this one' : 'Solo este';
+  String get thisAndFollowing =>
+      isEn ? 'This and following' : 'Este y los siguientes';
+  String get recurringEditHint => isEn
+      ? 'This movement is part of a recurring series.'
+      : 'Este movimiento es parte de una serie recurrente.';
+
+  // ── Backup ──
+  String get backup => isEn ? 'Backup' : 'Respaldo';
+  String get backupHint => isEn
+      ? 'Your data only lives on this phone. Export a backup and keep it in Drive or send it to yourself.'
+      : 'Tus datos solo viven en este teléfono. Exporta un respaldo y guárdalo en Drive o envíatelo.';
+  String get exportBackup => isEn ? 'Export' : 'Exportar';
+  String get importBackup => isEn ? 'Restore' : 'Restaurar';
+  String get restoreTitle =>
+      isEn ? 'Restore backup?' : '¿Restaurar respaldo?';
+  String get restoreBody => isEn
+      ? 'ALL current data on this phone will be replaced by the backup. This cannot be undone.'
+      : 'TODOS los datos actuales de este teléfono se reemplazarán por los del respaldo. No se puede deshacer.';
+  String get restore => isEn ? 'Restore' : 'Restaurar';
+  String restoredCount(int n) => isEn
+      ? 'Backup restored: $n movements'
+      : 'Respaldo restaurado: $n movimientos';
+  String get backupError =>
+      isEn ? 'Could not read the backup' : 'No se pudo leer el respaldo';
 
   // ── Recurring ──
   String get recurring => isEn ? 'Recurring' : 'Recurrentes';

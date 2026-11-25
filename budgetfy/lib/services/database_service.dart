@@ -1,34 +1,78 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart' hide Transaction;
+import '../models/recurring_series.dart';
 import '../models/transaction.dart';
+import 'recurrence.dart';
 
 class DatabaseService {
   static Database? _db;
+
+  /// Versión del formato de respaldo (export/import).
+  static const backupFormatVersion = 1;
+
+  /// Cierra la conexión para que las pruebas abran una BD nueva.
+  @visibleForTesting
+  static Future<void> closeForTest() async {
+    await _db?.close();
+    _db = null;
+  }
 
   static Future<Database> get _database async {
     _db ??= await _init();
     return _db!;
   }
 
+  static const _createTransactions = '''
+    CREATE TABLE transactions(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      description TEXT NOT NULL,
+      amount REAL NOT NULL,
+      is_income INTEGER NOT NULL,
+      date TEXT NOT NULL,
+      category TEXT NOT NULL,
+      is_recurring INTEGER NOT NULL DEFAULT 0,
+      recurring_type TEXT NOT NULL DEFAULT 'monthly',
+      recurring_interval INTEGER NOT NULL DEFAULT 7,
+      recurring_group_id TEXT,
+      is_paid INTEGER NOT NULL DEFAULT 1
+    )
+  ''';
+
+  static const _createSeries = '''
+    CREATE TABLE recurring_series(
+      id TEXT PRIMARY KEY,
+      description TEXT NOT NULL,
+      amount REAL NOT NULL,
+      is_income INTEGER NOT NULL,
+      category TEXT NOT NULL,
+      recurring_type TEXT NOT NULL,
+      recurring_interval INTEGER NOT NULL DEFAULT 7,
+      start_date TEXT NOT NULL,
+      end_date TEXT
+    )
+  ''';
+
+  /// Años ya generados por serie: así no se vuelven a crear instancias que
+  /// el usuario borró a mano.
+  static const _createGenerated = '''
+    CREATE TABLE recurring_generated(
+      series_id TEXT NOT NULL,
+      year INTEGER NOT NULL,
+      PRIMARY KEY(series_id, year)
+    )
+  ''';
+
   static Future<Database> _init() async {
     final dbPath = join(await getDatabasesPath(), 'budgetfy.db');
     return openDatabase(
       dbPath,
-      version: 4,
-      onCreate: (db, _) => db.execute('''
-        CREATE TABLE transactions(
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          description TEXT NOT NULL,
-          amount REAL NOT NULL,
-          is_income INTEGER NOT NULL,
-          date TEXT NOT NULL,
-          category TEXT NOT NULL,
-          is_recurring INTEGER NOT NULL DEFAULT 0,
-          recurring_type TEXT NOT NULL DEFAULT 'monthly',
-          recurring_interval INTEGER NOT NULL DEFAULT 7,
-          recurring_group_id TEXT
-        )
-      '''),
+      version: 5,
+      onCreate: (db, _) async {
+        await db.execute(_createTransactions);
+        await db.execute(_createSeries);
+        await db.execute(_createGenerated);
+      },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await db.execute(
@@ -48,6 +92,9 @@ class DatabaseService {
             'ALTER TABLE transactions ADD COLUMN recurring_group_id TEXT',
           );
           await _backfillRecurringGroups(db);
+        }
+        if (oldVersion < 5) {
+          await _migrateToV5(db);
         }
       },
     );
@@ -81,24 +128,71 @@ class DatabaseService {
     await batch.commit(noResult: true);
   }
 
+  /// v5: estado pagado/pendiente y series recurrentes con plantilla.
+  /// - Lo de hoy o antes queda como pagado; lo futuro, pendiente.
+  /// - Cada grupo recurrente existente se convierte en una serie sin fin,
+  ///   marcando como generados los años que ya tienen instancias.
+  static Future<void> _migrateToV5(Database db) async {
+    await db.execute(
+      'ALTER TABLE transactions ADD COLUMN is_paid INTEGER NOT NULL DEFAULT 1',
+    );
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    await db.update(
+      'transactions',
+      {'is_paid': 0},
+      where: 'date >= ?',
+      whereArgs: [tomorrow.toIso8601String()],
+    );
+
+    await db.execute(_createSeries);
+    await db.execute(_createGenerated);
+
+    // MIN(date) hace que SQLite tome las demás columnas de esa misma fila.
+    final groups = await db.rawQuery('''
+      SELECT recurring_group_id AS id, description, amount, is_income,
+             category, recurring_type, recurring_interval,
+             MIN(date) AS start_date
+      FROM transactions
+      WHERE is_recurring = 1 AND recurring_group_id IS NOT NULL
+      GROUP BY recurring_group_id
+    ''');
+    final batch = db.batch();
+    for (final g in groups) {
+      final start = DateTime.parse(g['start_date'] as String);
+      batch.insert('recurring_series', {
+        'id': g['id'],
+        'description': g['description'],
+        'amount': g['amount'],
+        'is_income': g['is_income'],
+        'category': g['category'],
+        'recurring_type': g['recurring_type'],
+        'recurring_interval': g['recurring_interval'],
+        'start_date': DateTime(start.year, start.month, start.day)
+            .toIso8601String(),
+        'end_date': null,
+      });
+    }
+    await batch.commit(noResult: true);
+    await db.execute('''
+      INSERT OR IGNORE INTO recurring_generated(series_id, year)
+      SELECT DISTINCT recurring_group_id, CAST(substr(date, 1, 4) AS INTEGER)
+      FROM transactions
+      WHERE is_recurring = 1 AND recurring_group_id IS NOT NULL
+    ''');
+  }
+
   static String newRecurringGroupId({int suffix = 0}) =>
       'rg_${DateTime.now().microsecondsSinceEpoch}_$suffix';
+
+  static String _day(DateTime d) =>
+      DateTime(d.year, d.month, d.day).toIso8601String();
+
+  // ─── Transactions ──────────────────────────────────────────────────────────
 
   static Future<void> insertTransaction(Transaction t) async {
     final db = await _database;
     await db.insert('transactions', t.toMap());
-  }
-
-  /// Inserta varias filas en una sola transacción (series recurrentes: un
-  /// diario puede generar ~365 filas).
-  static Future<void> insertTransactions(List<Transaction> txs) async {
-    if (txs.isEmpty) return;
-    final db = await _database;
-    final batch = db.batch();
-    for (final t in txs) {
-      batch.insert('transactions', t.toMap());
-    }
-    await batch.commit(noResult: true);
   }
 
   static Future<void> updateTransaction(Transaction t) async {
@@ -108,6 +202,16 @@ class DatabaseService {
       t.toMap(),
       where: 'id = ?',
       whereArgs: [t.id],
+    );
+  }
+
+  static Future<void> setPaid(int id, bool paid) async {
+    final db = await _database;
+    await db.update(
+      'transactions',
+      {'is_paid': paid ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [id],
     );
   }
 
@@ -132,12 +236,11 @@ class DatabaseService {
     DateTime end,
   ) async {
     final db = await _database;
-    final from = DateTime(start.year, start.month, start.day);
     final to = DateTime(end.year, end.month, end.day + 1);
     final rows = await db.query(
       'transactions',
       where: 'date >= ? AND date < ?',
-      whereArgs: [from.toIso8601String(), to.toIso8601String()],
+      whereArgs: [_day(start), to.toIso8601String()],
       orderBy: 'date ASC',
     );
     return rows.map(Transaction.fromMap).toList();
@@ -147,11 +250,10 @@ class DatabaseService {
   /// (lo que "traes" al iniciar un periodo).
   static Future<double> balanceBefore(DateTime date) async {
     final db = await _database;
-    final from = DateTime(date.year, date.month, date.day);
     final rows = await db.rawQuery(
       'SELECT COALESCE(SUM(CASE WHEN is_income = 1 THEN amount ELSE -amount END), 0) AS b '
       'FROM transactions WHERE date < ?',
-      [from.toIso8601String()],
+      [_day(date)],
     );
     return (rows.first['b'] as num?)?.toDouble() ?? 0;
   }
@@ -172,18 +274,161 @@ class DatabaseService {
     );
   }
 
+  // ─── Recurring series ──────────────────────────────────────────────────────
+
+  static Future<List<RecurringSeries>> getAllSeries() async {
+    final db = await _database;
+    final rows = await db.query('recurring_series');
+    return rows.map(RecurringSeries.fromMap).toList();
+  }
+
+  /// Crea la serie y genera sus instancias del año en que empieza.
+  static Future<void> createSeries(RecurringSeries s) async {
+    final db = await _database;
+    await db.transaction((txn) async {
+      await txn.insert('recurring_series', s.toMap());
+      await _generateYear(txn, s, s.startDate.year);
+    });
+  }
+
+  /// Genera las instancias de [year] de todas las series que aún no lo
+  /// tengan. Es idempotente y segura de llamar varias veces.
+  static Future<void> ensureRecurringForYear(int year) async {
+    final db = await _database;
+    await db.transaction((txn) async {
+      final pending = await txn.rawQuery('''
+        SELECT s.* FROM recurring_series s
+        WHERE NOT EXISTS (
+          SELECT 1 FROM recurring_generated g
+          WHERE g.series_id = s.id AND g.year = ?
+        )
+      ''', [year]);
+      for (final row in pending) {
+        await _generateYear(txn, RecurringSeries.fromMap(row), year);
+      }
+    });
+  }
+
+  static Future<void> ensureRecurringForRange(
+    DateTime start,
+    DateTime end,
+  ) async {
+    for (var y = start.year; y <= end.year; y++) {
+      await ensureRecurringForYear(y);
+    }
+  }
+
+  static Future<void> _generateYear(
+    DatabaseExecutor txn,
+    RecurringSeries s,
+    int year,
+  ) async {
+    final dates = occurrencesBetween(
+      s,
+      DateTime(year, 1, 1),
+      DateTime(year, 12, 31),
+    );
+    final batch = txn.batch();
+    for (final d in dates) {
+      batch.insert('transactions', s.instanceAt(d).toMap());
+    }
+    batch.insert(
+      'recurring_generated',
+      {'series_id': s.id, 'year': year},
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+    await batch.commit(noResult: true);
+  }
+
+  /// Cambia descripción/monto/tipo/categoría de la serie y de sus instancias
+  /// desde [from] (incluido) en adelante.
+  static Future<void> updateSeriesFrom(
+    String seriesId,
+    DateTime from, {
+    required String description,
+    required double amount,
+    required bool isIncome,
+    required String category,
+  }) async {
+    final db = await _database;
+    await db.transaction((txn) async {
+      await txn.update(
+        'recurring_series',
+        {
+          'description': description,
+          'amount': amount,
+          'is_income': isIncome ? 1 : 0,
+          'category': category,
+        },
+        where: 'id = ?',
+        whereArgs: [seriesId],
+      );
+      await txn.update(
+        'transactions',
+        {
+          'description': description,
+          'amount': amount,
+          'is_income': isIncome ? 1 : 0,
+          'category': category,
+        },
+        where: 'recurring_group_id = ? AND date >= ?',
+        whereArgs: [seriesId, _day(from)],
+      );
+    });
+  }
+
+  /// Termina la serie el día anterior a [from] y borra sus instancias desde
+  /// [from]. Si [from] es su primer día, elimina la serie completa.
+  static Future<void> endSeriesBefore(String seriesId, DateTime from) async {
+    final db = await _database;
+    final rows = await db.query(
+      'recurring_series',
+      where: 'id = ?',
+      whereArgs: [seriesId],
+    );
+    if (rows.isNotEmpty) {
+      final s = RecurringSeries.fromMap(rows.first);
+      if (!DateTime(from.year, from.month, from.day).isAfter(s.startDate)) {
+        await deleteSeriesById(seriesId);
+        return;
+      }
+    }
+    final lastDay = DateTime(from.year, from.month, from.day - 1);
+    await db.transaction((txn) async {
+      await txn.update(
+        'recurring_series',
+        {'end_date': lastDay.toIso8601String()},
+        where: 'id = ?',
+        whereArgs: [seriesId],
+      );
+      await txn.delete(
+        'transactions',
+        where: 'recurring_group_id = ? AND date >= ?',
+        whereArgs: [seriesId, _day(from)],
+      );
+    });
+  }
+
+  static Future<void> deleteSeriesById(String seriesId) async {
+    final db = await _database;
+    await db.transaction((txn) async {
+      await txn.delete('transactions',
+          where: 'recurring_group_id = ?', whereArgs: [seriesId]);
+      await txn.delete('recurring_series',
+          where: 'id = ?', whereArgs: [seriesId]);
+      await txn.delete('recurring_generated',
+          where: 'series_id = ?', whereArgs: [seriesId]);
+    });
+  }
+
   /// Elimina todas las instancias de una serie recurrente por su group id.
   /// El fallback por campos comunes cubre filas legadas sin group id.
   static Future<void> deleteRecurringSeries(Transaction t) async {
-    final db = await _database;
     if (t.recurringGroupId != null) {
-      await db.delete(
-        'transactions',
-        where: 'recurring_group_id = ?',
-        whereArgs: [t.recurringGroupId],
-      );
+      await deleteSeriesById(t.recurringGroupId!);
       return;
     }
+    final db = await _database;
     await db.delete(
       'transactions',
       where: 'is_recurring = 1 AND recurring_group_id IS NULL '
@@ -197,5 +442,68 @@ class DatabaseService {
         t.category,
       ],
     );
+  }
+
+  // ─── Backup ────────────────────────────────────────────────────────────────
+
+  /// Todo el contenido de la BD en un mapa serializable a JSON.
+  static Future<Map<String, dynamic>> exportAll() async {
+    final db = await _database;
+    return {
+      'app': 'budgetfy',
+      'format': backupFormatVersion,
+      'exported_at': DateTime.now().toIso8601String(),
+      'transactions': await db.query('transactions'),
+      'recurring_series': await db.query('recurring_series'),
+      'recurring_generated': await db.query('recurring_generated'),
+    };
+  }
+
+  /// Reemplaza TODO el contenido por el del respaldo. Valida antes de borrar
+  /// nada; si algo falla, la transacción se revierte y no se pierde nada.
+  static Future<int> importAll(Map<String, dynamic> data) async {
+    if (data['app'] != 'budgetfy' || data['transactions'] is! List) {
+      throw const FormatException('El archivo no es un respaldo de Budgetfy');
+    }
+    final format = data['format'];
+    if (format is! int || format > backupFormatVersion) {
+      throw const FormatException(
+          'El respaldo es de una versión más nueva de la app');
+    }
+    List<Map<String, dynamic>> rows(String key) =>
+        ((data[key] as List?) ?? const [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+
+    final txs = rows('transactions');
+    final series = rows('recurring_series');
+    final generated = rows('recurring_generated');
+    // Validación: que cada fila se pueda leer con los modelos actuales.
+    for (final t in txs) {
+      Transaction.fromMap(t);
+    }
+    for (final s in series) {
+      RecurringSeries.fromMap(s);
+    }
+
+    final db = await _database;
+    await db.transaction((txn) async {
+      await txn.delete('transactions');
+      await txn.delete('recurring_series');
+      await txn.delete('recurring_generated');
+      final batch = txn.batch();
+      for (final t in txs) {
+        batch.insert('transactions', t);
+      }
+      for (final s in series) {
+        batch.insert('recurring_series', s);
+      }
+      for (final g in generated) {
+        batch.insert('recurring_generated', g,
+            conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+      await batch.commit(noResult: true);
+    });
+    return txs.length;
   }
 }

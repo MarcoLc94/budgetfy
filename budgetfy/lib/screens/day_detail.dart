@@ -6,6 +6,7 @@ import '../models/transaction.dart';
 import '../providers/finance_provider.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/common/add_transaction_sheet.dart';
+import '../widgets/common/paid_chip.dart';
 
 const _neutralBlue = Color(0xFF3D7BF4);
 
@@ -621,15 +622,23 @@ class _DayTxTile extends StatelessWidget {
                             ),
                             const SizedBox(width: 3),
                           ],
-                          Text(
-                            context
-                                .watch<SettingsProvider>()
-                                .strings
-                                .categoryLabel(transaction.category),
-                            style: TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 12,
+                          Flexible(
+                            child: Text(
+                              context
+                                  .watch<SettingsProvider>()
+                                  .strings
+                                  .categoryLabel(transaction.category),
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 12,
+                              ),
                             ),
+                          ),
+                          const SizedBox(width: 6),
+                          PaidChip(
+                            transaction: transaction,
+                            enabled: !selectionMode,
                           ),
                         ],
                       ),

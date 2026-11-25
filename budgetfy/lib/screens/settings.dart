@@ -1,7 +1,16 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+import '../core/app_strings.dart';
 import '../core/app_theme.dart';
+import '../providers/finance_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/database_service.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -92,6 +101,11 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+          _SettingSection(
+            icon: Icons.backup_outlined,
+            title: s.backup,
+            child: _BackupSection(s: s),
           ),
         ],
       ),
@@ -201,6 +215,144 @@ class _OptionChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+// ─── Backup ───────────────────────────────────────────────────────────────────
+
+class _BackupSection extends StatefulWidget {
+  final Strings s;
+  const _BackupSection({required this.s});
+
+  @override
+  State<_BackupSection> createState() => _BackupSectionState();
+}
+
+class _BackupSectionState extends State<_BackupSection> {
+  bool _busy = false;
+
+  void _snack(String msg, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: error ? AppColors.expenseRed : AppColors.primaryPurple,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _export() async {
+    setState(() => _busy = true);
+    try {
+      final data = await DatabaseService.exportAll();
+      final now = DateTime.now();
+      String two(int n) => n.toString().padLeft(2, '0');
+      final name = 'budgetfy-respaldo-${now.year}${two(now.month)}'
+          '${two(now.day)}-${two(now.hour)}${two(now.minute)}.json';
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/$name');
+      await file.writeAsString(jsonEncode(data));
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'application/json')],
+          subject: name,
+        ),
+      );
+    } catch (e) {
+      _snack('Error: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _import() async {
+    final s = widget.s;
+    final finance = context.read<FinanceProvider>();
+    Map<String, dynamic> data;
+    try {
+      // FileType.any: en Android el filtro por extensión .json no siempre
+      // reconoce el tipo; se valida el contenido al leerlo.
+      final files = await FilePicker.pickFiles(type: FileType.any);
+      if (files.isEmpty) return;
+      final text = utf8.decode(await files.first.readAsBytes());
+      data = Map<String, dynamic>.from(jsonDecode(text) as Map);
+      if (data['app'] != 'budgetfy') throw const FormatException();
+    } catch (e) {
+      _snack(s.backupError, error: true);
+      return;
+    }
+    if (!mounted) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.cardBg,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(s.restoreTitle,
+            style: TextStyle(color: AppColors.textPrimary, fontSize: 18)),
+        content: Text(s.restoreBody,
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 14)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.cancel,
+                style: TextStyle(color: AppColors.textSecondary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(s.restore,
+                style: TextStyle(
+                    color: AppColors.expenseRed, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() => _busy = true);
+    try {
+      final n = await finance.importBackup(data);
+      _snack(s.restoredCount(n));
+    } catch (e) {
+      _snack('${s.backupError}: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          s.backupHint,
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : _export,
+                icon: const Icon(Icons.upload_rounded, size: 18),
+                label: Text(s.exportBackup),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : _import,
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: Text(s.importBackup),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

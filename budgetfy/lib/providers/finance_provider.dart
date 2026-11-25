@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/recurring_series.dart';
 import '../models/transaction.dart';
 import '../services/database_service.dart';
 
@@ -59,7 +60,14 @@ class RecurringGroup {
   final Transaction sample;
   final List<Transaction> instances;
 
-  const RecurringGroup({required this.sample, required this.instances});
+  /// Plantilla de la serie (fecha de fin, etc.); null en filas legadas.
+  final RecurringSeries? series;
+
+  const RecurringGroup({
+    required this.sample,
+    required this.instances,
+    this.series,
+  });
 
   int get count => instances.length;
   double get total => instances.fold(0.0, (s, t) => s + t.amount);
@@ -68,11 +76,14 @@ class RecurringGroup {
 class FinanceProvider extends ChangeNotifier {
   int _year = DateTime.now().year;
   List<Transaction> _transactions = [];
+  Map<String, RecurringSeries> _series = {};
   bool _isLoading = false;
 
   int get year => _year;
   bool get isLoading => _isLoading;
   List<Transaction> get transactions => List.unmodifiable(_transactions);
+  RecurringSeries? seriesOf(Transaction t) =>
+      t.recurringGroupId == null ? null : _series[t.recurringGroupId];
 
   double get totalIncome => _transactions
       .where((t) => t.isIncome)
@@ -119,86 +130,93 @@ class FinanceProvider extends ChangeNotifier {
       ..sort((a, b) => b.date.compareTo(a.date)),
   );
 
+  /// Carga el año, generando antes las repeticiones de las series
+  /// recurrentes que aún no existan para ese año.
   Future<void> loadYear(int year) async {
     _isLoading = true;
     _year = year;
     notifyListeners();
     List<Transaction> loaded;
+    Map<String, RecurringSeries> series;
     try {
+      await DatabaseService.ensureRecurringForYear(year);
       loaded = List<Transaction>.from(await DatabaseService.getByYear(year));
+      series = {for (final s in await DatabaseService.getAllSeries()) s.id: s};
     } catch (e) {
       debugPrint('loadYear($year) falló: $e');
       loaded = [];
+      series = {};
     }
     // Si el usuario cambió de año mientras cargaba, descartar este resultado.
     if (year != _year) return;
     _transactions = loaded;
+    _series = series;
     _isLoading = false;
     notifyListeners();
   }
 
-  Future<void> add(Transaction t) async {
+  /// Agrega un movimiento. Si es recurrente crea su serie; [until] es el
+  /// último día en que se repite (null = sin fin).
+  Future<void> add(Transaction t, {DateTime? until}) async {
     if (t.isRecurring) {
-      final groupId =
-          t.recurringGroupId ?? DatabaseService.newRecurringGroupId();
-      await DatabaseService.insertTransactions([
-        for (final date in _recurringDates(t))
-          t.copyWith(date: date, recurringGroupId: groupId),
-      ]);
+      final id = DatabaseService.newRecurringGroupId();
+      await DatabaseService.createSeries(
+        RecurringSeries.fromTemplate(id, t, endDate: until),
+      );
     } else {
       await DatabaseService.insertTransaction(t);
     }
     await loadYear(_year);
   }
 
-  List<DateTime> _recurringDates(Transaction t) {
-    final year = t.date.year;
-    final start = DateTime(t.date.year, t.date.month, t.date.day);
-    final end = DateTime(year, 12, 31);
-
-    switch (t.recurringType) {
-      case RecurringType.daily:
-        final dates = <DateTime>[];
-        var d = start;
-        while (!d.isAfter(end)) {
-          dates.add(d);
-          d = d.add(const Duration(days: 1));
-        }
-        return dates;
-
-      case RecurringType.weekly:
-        final dates = <DateTime>[];
-        var d = start;
-        while (!d.isAfter(end)) {
-          dates.add(d);
-          d = d.add(const Duration(days: 7));
-        }
-        return dates;
-
-      case RecurringType.monthly:
-        // Solo desde el mes de inicio en adelante (no rellenar meses pasados).
-        return List.generate(13 - t.date.month, (i) {
-          final month = t.date.month + i;
-          final lastDay = DateTime(year, month + 1, 0).day;
-          final day = t.date.day.clamp(1, lastDay);
-          return DateTime(year, month, day);
-        });
-
-      case RecurringType.custom:
-        final interval = t.recurringIntervalDays > 0 ? t.recurringIntervalDays : 1;
-        final dates = <DateTime>[];
-        var d = start;
-        while (!d.isAfter(end)) {
-          dates.add(d);
-          d = d.add(Duration(days: interval));
-        }
-        return dates;
-    }
-  }
-
   Future<void> update(Transaction t) async {
     await DatabaseService.updateTransaction(t);
     await loadYear(_year);
+  }
+
+  /// Aplica los cambios de [edited] a su serie desde su fecha en adelante.
+  Future<void> updateSeriesFrom(Transaction edited) async {
+    final id = edited.recurringGroupId;
+    if (id == null) return update(edited);
+    // La instancia en sí puede traer además un cambio de fecha o de estado.
+    await DatabaseService.updateTransaction(edited);
+    await DatabaseService.updateSeriesFrom(
+      id,
+      edited.date,
+      description: edited.description,
+      amount: edited.amount,
+      isIncome: edited.isIncome,
+      category: edited.category,
+    );
+    await loadYear(_year);
+  }
+
+  /// Borra esta repetición y todas las siguientes; la serie termina antes.
+  Future<void> deleteSeriesFrom(Transaction t) async {
+    final id = t.recurringGroupId;
+    if (id == null) {
+      if (t.id != null) await delete(t.id!);
+      return;
+    }
+    final day = DateTime(t.date.year, t.date.month, t.date.day);
+    _transactions.removeWhere(
+      (x) => x.recurringGroupId == id && !x.date.isBefore(day),
+    );
+    notifyListeners();
+    await DatabaseService.endSeriesBefore(id, day);
+    await loadYear(_year);
+  }
+
+  /// Marca pagado/pendiente. Se refleja al instante en memoria.
+  Future<void> setPaid(Transaction t, bool paid) async {
+    if (t.id == null) return;
+    final i = _transactions.indexWhere((x) => x.id == t.id);
+    if (i >= 0) {
+      _transactions[i] = _transactions[i].copyWith(isPaid: paid);
+    }
+    notifyListeners();
+    await DatabaseService.setPaid(t.id!, paid);
+    notifyListeners();
   }
 
   // Se quita de memoria y se notifica ANTES de tocar la BD: un Dismissible
@@ -233,7 +251,11 @@ class FinanceProvider extends ChangeNotifier {
     final groups = map.values
         .map((txs) {
           txs.sort((a, b) => a.date.compareTo(b.date));
-          return RecurringGroup(sample: txs.first, instances: txs);
+          return RecurringGroup(
+            sample: txs.first,
+            instances: txs,
+            series: seriesOf(txs.first),
+          );
         })
         .toList()
       ..sort((a, b) => a.sample.description
@@ -242,9 +264,16 @@ class FinanceProvider extends ChangeNotifier {
     return groups;
   }
 
-  /// Elimina todas las instancias de una serie recurrente.
+  /// Elimina todas las instancias de una serie recurrente (todos los años).
   Future<void> deleteRecurringSeries(Transaction sample) async {
     await DatabaseService.deleteRecurringSeries(sample);
     await loadYear(_year);
+  }
+
+  /// Reemplaza todos los datos con un respaldo y recarga.
+  Future<int> importBackup(Map<String, dynamic> data) async {
+    final n = await DatabaseService.importAll(data);
+    await loadYear(_year);
+    return n;
   }
 }
