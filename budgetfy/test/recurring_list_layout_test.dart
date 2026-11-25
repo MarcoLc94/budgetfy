@@ -1,0 +1,78 @@
+import 'package:budgetfy/core/app_theme.dart';
+import 'package:budgetfy/models/transaction.dart';
+import 'package:budgetfy/providers/finance_provider.dart';
+import 'package:budgetfy/providers/settings_provider.dart';
+import 'package:budgetfy/screens/recurring_list.dart';
+import 'package:budgetfy/services/database_service.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' hide Transaction;
+
+void main() {
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+
+  for (final width in [320.0, 360.0]) {
+    testWidgets('tarjetas de recurrentes no se desbordan a ${width.toInt()}px',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final st = SettingsProvider();
+      await st.load();
+      final finance = FinanceProvider();
+      final year = DateTime.now().year;
+
+      await tester.runAsync(() async {
+        await DatabaseService.closeForTest();
+        await databaseFactory
+            .deleteDatabase(join(await getDatabasesPath(), 'budgetfy.db'));
+        await finance.add(
+          Transaction(
+            description: 'Sueldo de la empresa con un nombre largo',
+            amount: 125000.50,
+            isIncome: true,
+            date: DateTime(year, 1, 15),
+            category: 'Salario',
+            isRecurring: true,
+            recurringType: RecurringType.fortnight,
+          ),
+          until: DateTime(year, 12, 31),
+          payOffsetDays: 2,
+          adjustWeekend: true,
+        );
+        await finance.add(Transaction(
+          description: 'Gimnasio',
+          amount: 650,
+          isIncome: false,
+          date: DateTime(year, 1, 3),
+          category: 'Salud',
+          isRecurring: true,
+          recurringType: RecurringType.custom,
+          recurringIntervalDays: 10,
+        ));
+        await finance.loadYear(year);
+      });
+
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: st),
+          ChangeNotifierProvider.value(value: finance),
+        ],
+        child: MaterialApp(theme: AppTheme.dark, home: const RecurringList()),
+      ));
+      await tester.pump();
+
+      expect(find.textContaining('Sueldo de la empresa'), findsOneWidget);
+      expect(find.text('2 días antes'), findsOneWidget);
+      expect(find.byIcon(Icons.delete_outline), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+
+      await tester.runAsync(DatabaseService.closeForTest);
+    });
+  }
+}
