@@ -345,6 +345,19 @@ class Strings {
   String get addYourName => isEn ? 'Add your name' : 'Agrega tu nombre';
   String get modules => isEn ? 'Modules' : 'Módulos';
 
+  /// «Recibes «Sueldo» 2 días antes · su fecha es dom 31 ene»
+  String paidEarlyTag(
+    bool isIncome,
+    String desc,
+    int days,
+    String originalDate,
+  ) =>
+      isEn
+          ? '${isIncome ? 'You receive' : 'You pay'} “$desc” '
+              '$days ${days == 1 ? 'day' : 'days'} early · due $originalDate'
+          : '${isIncome ? 'Recibes' : 'Pagas'} «$desc» '
+              '$days ${days == 1 ? 'día' : 'días'} antes · su fecha es $originalDate';
+
   // ── Backup ──
   String get backup => isEn ? 'Backup' : 'Respaldo';
   String get backupHint =>

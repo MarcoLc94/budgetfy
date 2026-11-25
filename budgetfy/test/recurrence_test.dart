@@ -10,20 +10,19 @@ RecurringSeries series(
   int interval = 7,
   int offset = 0,
   bool weekend = false,
-}) =>
-    RecurringSeries(
-      id: 'x',
-      description: 'Renta',
-      amount: 100,
-      isIncome: false,
-      category: 'Vivienda',
-      type: type,
-      intervalDays: interval,
-      startDate: start,
-      endDate: end,
-      payOffsetDays: offset,
-      adjustWeekend: weekend,
-    );
+}) => RecurringSeries(
+  id: 'x',
+  description: 'Renta',
+  amount: 100,
+  isIncome: false,
+  category: 'Vivienda',
+  type: type,
+  intervalDays: interval,
+  startDate: start,
+  endDate: end,
+  payOffsetDays: offset,
+  adjustWeekend: weekend,
+);
 
 void main() {
   group('mensual', () {
@@ -62,8 +61,11 @@ void main() {
 
     test('respeta la fecha de fin', () {
       final d = occurrencesBetween(
-        series(RecurringType.monthly, DateTime(2026, 11, 5),
-            end: DateTime(2027, 3, 5)),
+        series(
+          RecurringType.monthly,
+          DateTime(2026, 11, 5),
+          end: DateTime(2027, 3, 5),
+        ),
         DateTime(2026, 1, 1),
         DateTime(2030, 12, 31),
       );
@@ -189,8 +191,12 @@ void main() {
 
     test('1 día antes y luego fin de semana (sáb 15 -> vie 14)', () {
       final d = occurrencesBetween(
-        series(RecurringType.fortnight, DateTime(2027, 5, 1),
-            offset: 1, weekend: true),
+        series(
+          RecurringType.fortnight,
+          DateTime(2027, 5, 1),
+          offset: 1,
+          weekend: true,
+        ),
         DateTime(2027, 5, 1),
         DateTime(2027, 5, 31),
       );
@@ -216,20 +222,31 @@ void main() {
       expect(d, [DateTime(2027, 5, 15)]);
     });
 
-    test('cambio de año: el pago del sáb 1 ene 2028 cae el vie 31 dic 2027',
-        () {
-      final s = series(RecurringType.monthly, DateTime(2027, 1, 1),
-          weekend: true);
-      final y2027 = occurrencesBetween(
-          s, DateTime(2027, 1, 1), DateTime(2027, 12, 31));
-      final y2028 = occurrencesBetween(
-          s, DateTime(2028, 1, 1), DateTime(2028, 12, 31));
-      expect(y2027.last, DateTime(2027, 12, 31));
-      expect(y2028.contains(DateTime(2027, 12, 31)), isFalse);
-      expect(y2028.first.month, 2); // enero 2028 ya se pagó en 2027
-      // Ningún pago se pierde ni se duplica entre los dos años.
-      expect(y2027.length + y2028.length, 24);
-    });
+    test(
+      'cambio de año: el pago del sáb 1 ene 2028 cae el vie 31 dic 2027',
+      () {
+        final s = series(
+          RecurringType.monthly,
+          DateTime(2027, 1, 1),
+          weekend: true,
+        );
+        final y2027 = occurrencesBetween(
+          s,
+          DateTime(2027, 1, 1),
+          DateTime(2027, 12, 31),
+        );
+        final y2028 = occurrencesBetween(
+          s,
+          DateTime(2028, 1, 1),
+          DateTime(2028, 12, 31),
+        );
+        expect(y2027.last, DateTime(2027, 12, 31));
+        expect(y2028.contains(DateTime(2027, 12, 31)), isFalse);
+        expect(y2028.first.month, 2); // enero 2028 ya se pagó en 2027
+        // Ningún pago se pierde ni se duplica entre los dos años.
+        expect(y2027.length + y2028.length, 24);
+      },
+    );
 
     test('diario/semanal no se ajustan aunque tengan la bandera', () {
       final d = occurrencesBetween(
@@ -238,6 +255,48 @@ void main() {
         DateTime(2027, 5, 16),
       );
       expect(d, [DateTime(2027, 5, 15), DateTime(2027, 5, 16)]);
+    });
+  });
+
+  group('fecha original de pagos adelantados', () {
+    final quincena = series(
+      RecurringType.fortnight,
+      DateTime(2026, 12, 31),
+      weekend: true,
+    );
+
+    test('dom 31 ene 2027 se pagó el vie 29: su fecha original es el 31', () {
+      expect(
+        nominalDateFor(quincena, DateTime(2027, 1, 29)),
+        DateTime(2027, 1, 31),
+      );
+    });
+
+    test('un pago en su fecha no se marca', () {
+      expect(nominalDateFor(quincena, DateTime(2027, 1, 15)), isNull);
+      expect(nominalDateFor(quincena, DateTime(2026, 12, 31)), isNull);
+    });
+
+    test(
+      'con anticipo: 2 días antes del 15 de febrero (lun) = sáb 13 -> vie 12',
+      () {
+        final s = series(
+          RecurringType.fortnight,
+          DateTime(2027, 2, 1),
+          offset: 2,
+          weekend: true,
+        );
+        expect(
+          occurrencesBetween(s, DateTime(2027, 2, 1), DateTime(2027, 2, 15)),
+          [DateTime(2027, 2, 12)],
+        );
+        expect(nominalDateFor(s, DateTime(2027, 2, 12)), DateTime(2027, 2, 15));
+      },
+    );
+
+    test('sin ajustes nunca hay fecha original distinta', () {
+      final s = series(RecurringType.fortnight, DateTime(2027, 1, 1));
+      expect(nominalDateFor(s, DateTime(2027, 1, 31)), isNull);
     });
   });
 }

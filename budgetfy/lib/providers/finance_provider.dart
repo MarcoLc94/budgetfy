@@ -3,6 +3,7 @@ import '../core/period.dart';
 import '../models/recurring_series.dart';
 import '../models/transaction.dart';
 import '../services/database_service.dart';
+import '../services/recurrence.dart';
 
 class MonthData {
   final int month;
@@ -78,6 +79,13 @@ class FinanceProvider extends ChangeNotifier {
       _transactions.where((t) => p.contains(t.date)).toList();
   RecurringSeries? seriesOf(Transaction t) =>
       t.recurringGroupId == null ? null : _series[t.recurringGroupId];
+
+  /// Fecha original de un pago recurrente que se adelantó (anticipo o fin
+  /// de semana); null si se paga en su fecha.
+  DateTime? originalDateOf(Transaction t) {
+    final series = seriesOf(t);
+    return series == null ? null : nominalDateFor(series, t.date);
+  }
 
   double get totalIncome =>
       _yearTxs.where((t) => t.isIncome).fold(0.0, (s, t) => s + t.amount);

@@ -10,8 +10,9 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('hoja de nuevo movimiento: opciones de quincena caben en 360px',
-      (tester) async {
+  testWidgets('hoja de nuevo movimiento: opciones de quincena caben en 360px', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final st = SettingsProvider();
     await st.load();
@@ -19,22 +20,24 @@ void main() {
     tester.view.physicalSize = const Size(360, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MultiProvider(
-      providers: [
-        ChangeNotifierProvider.value(value: st),
-        ChangeNotifierProvider.value(value: finance),
-        ChangeNotifierProvider.value(
-          value: ConceptProvider.withConcepts([
-            for (final n in kDefaultExpenseCategories)
-              Concept(name: n, isIncome: false, isSystem: true),
-          ]),
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: st),
+          ChangeNotifierProvider.value(value: finance),
+          ChangeNotifierProvider.value(
+            value: ConceptProvider.withConcepts([
+              for (final n in kDefaultExpenseCategories)
+                Concept(name: n, isIncome: false, isSystem: true),
+            ]),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: Scaffold(body: AddTransactionSheet(provider: finance)),
         ),
-      ],
-      child: MaterialApp(
-        theme: AppTheme.dark,
-        home: Scaffold(body: AddTransactionSheet(provider: finance)),
       ),
-    ));
+    );
     await tester.tap(find.text('Recurrente'));
     await tester.pumpAndSettle();
     for (final f in ['Quincenal', 'Catorcenal', 'Mensual']) {

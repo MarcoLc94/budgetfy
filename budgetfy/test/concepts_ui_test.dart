@@ -12,12 +12,12 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 ConceptProvider sampleConcepts() => ConceptProvider.withConcepts([
-      for (final n in kDefaultIncomeCategories)
-        Concept(name: n, isIncome: true, isSystem: true),
-      for (final n in kDefaultExpenseCategories)
-        Concept(name: n, isIncome: false, isSystem: true),
-      const Concept(name: 'Viejo', isIncome: false, hidden: true),
-    ]);
+  for (final n in kDefaultIncomeCategories)
+    Concept(name: n, isIncome: true, isSystem: true),
+  for (final n in kDefaultExpenseCategories)
+    Concept(name: n, isIncome: false, isSystem: true),
+  const Concept(name: 'Viejo', isIncome: false, hidden: true),
+]);
 
 Future<void> pump(WidgetTester tester, Widget home) async {
   SharedPreferences.setMockInitialValues({});
@@ -26,25 +26,32 @@ Future<void> pump(WidgetTester tester, Widget home) async {
   tester.view.physicalSize = const Size(360, 1800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MultiProvider(
-    providers: [
-      ChangeNotifierProvider.value(value: st),
-      ChangeNotifierProvider(create: (_) => FinanceProvider()),
-      ChangeNotifierProvider.value(value: sampleConcepts()),
-    ],
-    child: MaterialApp(theme: AppTheme.dark, home: home),
-  ));
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: st),
+        ChangeNotifierProvider(create: (_) => FinanceProvider()),
+        ChangeNotifierProvider.value(value: sampleConcepts()),
+      ],
+      child: MaterialApp(theme: AppTheme.dark, home: home),
+    ),
+  );
   await tester.pump();
 }
 
 void main() {
-  testWidgets('hoja: buscar filtra (sin acentos) y ofrece crear', (tester) async {
+  testWidgets('hoja: buscar filtra (sin acentos) y ofrece crear', (
+    tester,
+  ) async {
     await pump(
       tester,
       Builder(
-        builder: (context) => Scaffold(
-          body: AddTransactionSheet(provider: context.read<FinanceProvider>()),
-        ),
+        builder:
+            (context) => Scaffold(
+              body: AddTransactionSheet(
+                provider: context.read<FinanceProvider>(),
+              ),
+            ),
       ),
     );
     // Gasto por defecto: se ven conceptos de gasto, no los ocultos.
@@ -57,7 +64,10 @@ void main() {
     await tester.pump();
     expect(find.text('Pensión'), findsOneWidget);
     expect(find.text('Salario'), findsNothing);
-    expect(find.textContaining('Crear'), findsOneWidget); // "pension" ≠ "Pensión" exacto
+    expect(
+      find.textContaining('Crear'),
+      findsOneWidget,
+    ); // "pension" ≠ "Pensión" exacto
 
     await tester.enterText(find.byType(TextField).last, 'Aguinaldo');
     await tester.pump();
@@ -95,8 +105,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('editar un movimiento único muestra la opción Recurrente',
-      (tester) async {
+  testWidgets('editar un movimiento único muestra la opción Recurrente', (
+    tester,
+  ) async {
     final t = Transaction(
       id: 1,
       description: 'Renta',
@@ -108,12 +119,13 @@ void main() {
     await pump(
       tester,
       Builder(
-        builder: (context) => Scaffold(
-          body: AddTransactionSheet(
-            provider: context.read<FinanceProvider>(),
-            initialTransaction: t,
-          ),
-        ),
+        builder:
+            (context) => Scaffold(
+              body: AddTransactionSheet(
+                provider: context.read<FinanceProvider>(),
+                initialTransaction: t,
+              ),
+            ),
       ),
     );
     expect(find.text('Editar Transacción'), findsOneWidget);

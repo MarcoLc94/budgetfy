@@ -41,14 +41,18 @@ class PaidChip extends StatelessWidget {
               color: color,
             ),
             const SizedBox(width: 3),
-            Text(
-              paid
-                  ? s.paidLabel(transaction.isIncome)
-                  : s.pendingLabel(transaction.isIncome),
-              style: TextStyle(
-                color: color,
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
+            Flexible(
+              child: Text(
+                paid
+                    ? s.paidLabel(transaction.isIncome)
+                    : s.pendingLabel(transaction.isIncome),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],

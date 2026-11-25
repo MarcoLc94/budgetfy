@@ -24,20 +24,23 @@ Future<SettingsProvider> pumpCustom(
   tester.view.physicalSize = const Size(393, 3000); // alto para ver todo
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MultiProvider(
-    providers: [
-      ChangeNotifierProvider.value(value: st),
-      ChangeNotifierProvider(create: (_) => FinanceProvider()),
-    ],
-    child: MaterialApp(theme: AppTheme.dark, home: const Dashboard()),
-  ));
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: st),
+        ChangeNotifierProvider(create: (_) => FinanceProvider()),
+      ],
+      child: MaterialApp(theme: AppTheme.dark, home: const Dashboard()),
+    ),
+  );
   await tester.pump();
   return st;
 }
 
 void main() {
-  testWidgets('personalizado 15 nov–14 dic: meses reales, sin "31 de nov"',
-      (tester) async {
+  testWidgets('personalizado 15 nov–14 dic: meses reales, sin "31 de nov"', (
+    tester,
+  ) async {
     await pumpCustom(tester, DateTime(2026, 11, 15), DateTime(2026, 12, 14));
     expect(find.text('Noviembre 2026'), findsOneWidget);
     expect(find.text('Diciembre 2026'), findsOneWidget);
@@ -54,22 +57,30 @@ void main() {
     expect(find.text('30'), findsNothing);
   });
 
-  testWidgets('el personalizado no se mueve al deslizar a los lados',
-      (tester) async {
+  testWidgets('el personalizado no se mueve al deslizar a los lados', (
+    tester,
+  ) async {
     await pumpCustom(tester, DateTime(2026, 11, 15), DateTime(2026, 12, 14));
     final label = find.textContaining('15 nov – 14 dic');
     expect(label, findsWidgets);
     await tester.fling(
-        find.byType(CustomScrollView), const Offset(-300, 0), 1000);
+      find.byType(CustomScrollView),
+      const Offset(-300, 0),
+      1000,
+    );
     await tester.pumpAndSettle();
     expect(find.textContaining('15 nov – 14 dic'), findsWidgets);
     expect(find.textContaining('15 dic'), findsNothing);
   });
 
-  testWidgets('el toggle cambia con un toque en cualquier parte',
-      (tester) async {
+  testWidgets('el toggle cambia con un toque en cualquier parte', (
+    tester,
+  ) async {
     final st = await pumpCustom(
-        tester, DateTime(2026, 11, 15), DateTime(2026, 12, 14));
+      tester,
+      DateTime(2026, 11, 15),
+      DateTime(2026, 12, 14),
+    );
     expect(st.dashCalendar, isTrue);
     // Tocar el ícono del segmento ya activo también alterna.
     await tester.tap(find.byIcon(Icons.calendar_month_outlined));
@@ -87,8 +98,9 @@ void main() {
     expect(st.dashCalendar, isTrue);
   });
 
-  testWidgets('tocar Ingresos/Gastos en la card muestra su lista y regresa',
-      (tester) async {
+  testWidgets('tocar Ingresos/Gastos en la card muestra su lista y regresa', (
+    tester,
+  ) async {
     await pumpCustom(tester, DateTime(2026, 11, 15), DateTime(2026, 12, 14));
     expect(find.text('Noviembre 2026'), findsOneWidget);
 

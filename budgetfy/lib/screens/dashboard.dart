@@ -17,6 +17,9 @@ import 'period_detail.dart';
 const _neutralBlue = Color(0xFF3D7BF4);
 const _weekendAmber = Color(0xFFFFB347);
 
+/// Días con un pago recurrente adelantado (anticipo o fin de semana).
+const _earlyGold = Color(0xFFFFD54F);
+
 /// Página que representa el periodo actual en el PageView de periodos; deja
 /// deslizar hacia atrás y adelante sin límite práctico.
 const _kBasePage = 100000;
@@ -1418,6 +1421,8 @@ class _CalendarCell extends StatelessWidget {
         .fold(0.0, (a, t) => a + t.amount);
     final net = income - expenses;
     final hasPending = transactions.any((t) => !t.isPaid);
+    final finance = context.read<FinanceProvider>();
+    final hasEarly = transactions.any((t) => finance.originalDateOf(t) != null);
     final color =
         transactions.isEmpty
             ? _neutralBlue
@@ -1428,79 +1433,109 @@ class _CalendarCell extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.all(2),
-      child: Material(
-        color: color.withValues(alpha: transactions.isEmpty ? 0.07 : 0.14),
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
+      // Pago adelantado: borde dorado que "brilla" con un halo difuso.
+      child: DecoratedBox(
+        decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
-          onTap:
-              () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => DayDetail(date: date)),
+          boxShadow:
+              hasEarly
+                  ? [
+                    BoxShadow(
+                      color: _earlyGold.withValues(alpha: 0.55),
+                      blurRadius: 9,
+                      spreadRadius: 0.5,
+                    ),
+                  ]
+                  : null,
+        ),
+        child: Material(
+          color: color.withValues(alpha: transactions.isEmpty ? 0.07 : 0.14),
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap:
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => DayDetail(date: date)),
+                ),
+            // Pulsación larga: agregar directo en ese día.
+            onLongPress:
+                () => AddTransactionSheet.show(
+                  context,
+                  context.read<FinanceProvider>(),
+                  initialDate: date,
+                ),
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color:
+                      hasEarly
+                          ? _earlyGold
+                          : (isToday
+                              ? AppColors.primaryPurple
+                              : color.withValues(alpha: 0.35)),
+                  width: (hasEarly || isToday) ? 1.6 : 1,
+                ),
               ),
-          // Pulsación larga: agregar directo en ese día.
-          onLongPress:
-              () => AddTransactionSheet.show(
-                context,
-                context.read<FinanceProvider>(),
-                initialDate: date,
-              ),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color:
-                    isToday
-                        ? AppColors.primaryPurple
-                        : color.withValues(alpha: 0.35),
-                width: isToday ? 1.6 : 1,
-              ),
-            ),
-            child: Stack(
-              children: [
-                Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${date.day}',
-                        style: TextStyle(
-                          color:
-                              isToday
-                                  ? AppColors.mintGreen
-                                  : AppColors.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
+              child: Stack(
+                children: [
+                  Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${date.day}',
+                          style: TextStyle(
+                            color:
+                                isToday
+                                    ? AppColors.mintGreen
+                                    : AppColors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      if (transactions.isNotEmpty)
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2),
-                            child: Text(
-                              '${net >= 0 ? '+' : ''}${fmt.format(net)}',
-                              style: TextStyle(
-                                color: color,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w600,
+                        if (transactions.isNotEmpty)
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 2,
+                              ),
+                              child: Text(
+                                '${net >= 0 ? '+' : ''}${fmt.format(net)}',
+                                style: TextStyle(
+                                  color: color,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (hasPending)
-                  const Positioned(
-                    top: 4,
-                    right: 4,
-                    child: CircleAvatar(
-                      radius: 2.5,
-                      backgroundColor: _weekendAmber,
+                      ],
                     ),
                   ),
-              ],
+                  if (hasPending)
+                    const Positioned(
+                      top: 4,
+                      right: 4,
+                      child: CircleAvatar(
+                        radius: 2.5,
+                        backgroundColor: _weekendAmber,
+                      ),
+                    ),
+                  if (hasEarly)
+                    const Positioned(
+                      top: 2,
+                      left: 3,
+                      child: Icon(
+                        Icons.fast_rewind_rounded,
+                        size: 10,
+                        color: _earlyGold,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

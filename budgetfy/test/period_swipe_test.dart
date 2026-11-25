@@ -13,20 +13,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 const s = Strings.es;
 
 Future<void> pumpDash(WidgetTester tester, String type, bool calendar) async {
-  SharedPreferences.setMockInitialValues(
-      {'dash_period': type, 'dash_calendar': calendar});
+  SharedPreferences.setMockInitialValues({
+    'dash_period': type,
+    'dash_calendar': calendar,
+  });
   final st = SettingsProvider();
   await st.load();
   tester.view.physicalSize = const Size(393, 851);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MultiProvider(
-    providers: [
-      ChangeNotifierProvider.value(value: st),
-      ChangeNotifierProvider(create: (_) => FinanceProvider()),
-    ],
-    child: MaterialApp(theme: AppTheme.dark, home: const Dashboard()),
-  ));
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: st),
+        ChangeNotifierProvider(create: (_) => FinanceProvider()),
+      ],
+      child: MaterialApp(theme: AppTheme.dark, home: const Dashboard()),
+    ),
+  );
   await tester.pump();
 }
 
@@ -43,8 +47,9 @@ void main() {
   final nextMonth = DateTime(now.year, now.month + 1, 1);
   final prevMonth = DateTime(now.year, now.month - 1, 1);
 
-  testWidgets('cerrar la lista no desfasa el calendario (no salta un mes)',
-      (tester) async {
+  testWidgets('cerrar la lista no desfasa el calendario (no salta un mes)', (
+    tester,
+  ) async {
     await pumpDash(tester, 'monthly', true);
     await swipe(tester, -300); // mes siguiente
     expect(find.text(monthTitle(nextMonth)), findsWidgets);
@@ -61,8 +66,9 @@ void main() {
     expect(find.text(monthTitle(prevMonth)), findsNothing);
   });
 
-  testWidgets('en la lista de ingresos se desliza al siguiente periodo',
-      (tester) async {
+  testWidgets('en la lista de ingresos se desliza al siguiente periodo', (
+    tester,
+  ) async {
     await pumpDash(tester, 'weekly', true);
     const cfg = PeriodConfig(PeriodType.weekly);
     final current = cfg.containing(now);
@@ -80,14 +86,17 @@ void main() {
     );
   });
 
-  testWidgets('vista de 12 meses: deslizar la lista mueve la card',
-      (tester) async {
+  testWidgets('vista de 12 meses: deslizar la lista mueve la card', (
+    tester,
+  ) async {
     await pumpDash(tester, 'monthly', false);
     await tester.tap(find.text('Ingresos').first);
     await tester.pump();
     await swipe(tester, -300);
     expect(
-      find.textContaining('${s.balance} — ${s.monthsFull[nextMonth.month - 1]}'),
+      find.textContaining(
+        '${s.balance} — ${s.monthsFull[nextMonth.month - 1]}',
+      ),
       findsWidgets,
     );
     expect(tester.takeException(), isNull);

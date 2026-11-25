@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../core/app_theme.dart';
+import '../core/period.dart';
 import '../models/transaction.dart';
 import '../providers/finance_provider.dart';
 import '../providers/settings_provider.dart';
@@ -163,6 +164,19 @@ class _DayDetailState extends State<DayDetail> {
                 expenses,
                 savings,
               ),
+              // Pagos recurrentes que llegan antes de su fecha original.
+              for (final t in allDayTxs)
+                if (finance.originalDateOf(t) case final original?)
+                  _EarlyPaymentTag(
+                    text: s.paidEarlyTag(
+                      t.isIncome,
+                      t.description,
+                      daysBetween(date, original),
+                      '${s.daysShort[original.weekday - 1].toLowerCase()} '
+                      '${original.day} '
+                      '${s.monthsShort[original.month - 1].toLowerCase()}',
+                    ),
+                  ),
               const SizedBox(height: 14),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -651,30 +665,39 @@ class _DayTxTile extends StatelessWidget {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      Row(
+                      // Wrap: en pantallas angostas el chip baja de renglón.
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          if (transaction.isRecurring) ...[
-                            Icon(
-                              Icons.repeat_rounded,
-                              color: AppColors.textSecondary,
-                              size: 11,
-                            ),
-                            const SizedBox(width: 3),
-                          ],
-                          Flexible(
-                            child: Text(
-                              context
-                                  .watch<SettingsProvider>()
-                                  .strings
-                                  .categoryLabel(transaction.category),
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: AppColors.textSecondary,
-                                fontSize: 12,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (transaction.isRecurring) ...[
+                                Icon(
+                                  Icons.repeat_rounded,
+                                  color: AppColors.textSecondary,
+                                  size: 11,
+                                ),
+                                const SizedBox(width: 3),
+                              ],
+                              Flexible(
+                                child: Text(
+                                  context
+                                      .watch<SettingsProvider>()
+                                      .strings
+                                      .categoryLabel(transaction.category),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: AppColors.textSecondary,
+                                    fontSize: 12,
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
                           ),
-                          const SizedBox(width: 6),
                           PaidChip(
                             transaction: transaction,
                             enabled: !selectionMode,
@@ -705,6 +728,44 @@ class _DayTxTile extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Etiqueta dorada: «Recibes «Sueldo» 2 días antes · su fecha es dom 31 ene».
+class _EarlyPaymentTag extends StatelessWidget {
+  final String text;
+  const _EarlyPaymentTag({required this.text});
+
+  static const _gold = Color(0xFFFFD54F);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: _gold.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: _gold.withValues(alpha: 0.7)),
+          boxShadow: [
+            BoxShadow(color: _gold.withValues(alpha: 0.25), blurRadius: 8),
+          ],
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.fast_rewind_rounded, size: 16, color: _gold),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 12),
+              ),
+            ),
+          ],
         ),
       ),
     );

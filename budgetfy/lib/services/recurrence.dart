@@ -22,9 +22,7 @@ List<DateTime> occurrencesBetween(
   DateTime from,
   DateTime to,
 ) {
-  final adjust =
-      supportsPayAdjust(s.type) && (s.payOffsetDays > 0 || s.adjustWeekend);
-  if (!adjust) return _nominalBetween(s, from, to);
+  if (!_hasAdjust(s)) return _nominalBetween(s, from, to);
 
   final maxShift = s.payOffsetDays + (s.adjustWeekend ? 2 : 0);
   final lo = DateTime(from.year, from.month, from.day);
@@ -35,17 +33,42 @@ List<DateTime> occurrencesBetween(
     from,
     DateTime(to.year, to.month, to.day + maxShift),
   )) {
-    var d = DateTime(n.year, n.month, n.day - s.payOffsetDays);
-    if (s.adjustWeekend) {
-      if (d.weekday == DateTime.saturday) {
-        d = DateTime(d.year, d.month, d.day - 1);
-      } else if (d.weekday == DateTime.sunday) {
-        d = DateTime(d.year, d.month, d.day - 2);
-      }
-    }
+    final d = _adjusted(s, n);
     if (!d.isBefore(lo) && !d.isAfter(hi)) out.add(d);
   }
   return out;
+}
+
+bool _hasAdjust(RecurringSeries s) =>
+    supportsPayAdjust(s.type) && (s.payOffsetDays > 0 || s.adjustWeekend);
+
+/// Fecha real de pago para la fecha nominal [n].
+DateTime _adjusted(RecurringSeries s, DateTime n) {
+  var d = DateTime(n.year, n.month, n.day - s.payOffsetDays);
+  if (s.adjustWeekend) {
+    if (d.weekday == DateTime.saturday) {
+      d = DateTime(d.year, d.month, d.day - 1);
+    } else if (d.weekday == DateTime.sunday) {
+      d = DateTime(d.year, d.month, d.day - 2);
+    }
+  }
+  return d;
+}
+
+/// Si el pago de [s] que cae el [paid] fue adelantado (por anticipo o por
+/// fin de semana), devuelve su fecha nominal original; si no, null.
+DateTime? nominalDateFor(RecurringSeries s, DateTime paid) {
+  if (!_hasAdjust(s)) return null;
+  final d = DateTime(paid.year, paid.month, paid.day);
+  final maxShift = s.payOffsetDays + (s.adjustWeekend ? 2 : 0);
+  for (final n in _nominalBetween(
+    s,
+    d,
+    DateTime(d.year, d.month, d.day + maxShift),
+  )) {
+    if (_adjusted(s, n) == d) return n == d ? null : n;
+  }
+  return null;
 }
 
 /// Fechas nominales (sin ajustes de pago) de [s] entre [from] y [to].

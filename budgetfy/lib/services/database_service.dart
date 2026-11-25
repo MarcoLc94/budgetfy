@@ -77,8 +77,13 @@ class DatabaseService {
     )
   ''';
 
+  /// Nombre del archivo de la BD. Las pruebas usan uno distinto por archivo
+  /// para poder correr en paralelo sin pisarse.
+  @visibleForTesting
+  static String fileName = 'budgetfy.db';
+
   static Future<Database> _init() async {
-    final dbPath = join(await getDatabasesPath(), 'budgetfy.db');
+    final dbPath = join(await getDatabasesPath(), fileName);
     return openDatabase(
       dbPath,
       version: 7,
