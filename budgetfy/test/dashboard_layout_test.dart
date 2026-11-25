@@ -43,7 +43,13 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // Deslizar al siguiente periodo (o mes) tampoco debe romper nada.
-        if (!(type == PeriodType.monthly && !calendar)) {
+        if (type == PeriodType.custom) {
+          // Rango fijo: se recorre hacia abajo, toda la pantalla.
+          await tester.drag(
+              find.byType(CustomScrollView), const Offset(0, -600));
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        } else if (!(type == PeriodType.monthly && !calendar)) {
           await tester.fling(
               find.byType(PageView).last, const Offset(-300, 0), 1000);
           await tester.pump(const Duration(milliseconds: 600));

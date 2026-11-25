@@ -24,7 +24,7 @@ class SettingsProvider extends ChangeNotifier {
   bool _isDark = true;
   String _currency = 'MXN';
   PeriodType _dashPeriod = PeriodType.weekly;
-  bool _dashCalendar = false;
+  bool _dashCalendar = true;
   DateTime? _biweeklyAnchor;
   Period? _customRange;
   bool _periodCarry = false;
@@ -61,7 +61,7 @@ class SettingsProvider extends ChangeNotifier {
       (e) => e.name == _prefs!.getString(_kDashPeriod),
       orElse: () => PeriodType.weekly,
     );
-    _dashCalendar = _prefs!.getBool(_kDashCalendar) ?? false;
+    _dashCalendar = _prefs!.getBool(_kDashCalendar) ?? true;
     _biweeklyAnchor =
         DateTime.tryParse(_prefs!.getString(_kBiweeklyAnchor) ?? '');
     final cs = DateTime.tryParse(_prefs!.getString(_kCustomStart) ?? '');

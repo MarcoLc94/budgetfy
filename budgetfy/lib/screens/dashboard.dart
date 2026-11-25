@@ -101,8 +101,17 @@ class _DashboardState extends State<Dashboard> {
     if (old != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     }
-    _scheduleCover(st);
     return _pager!;
+  }
+
+  String? _coveredKey;
+
+  /// Pide al provider las fechas del periodo visible cuando éste cambia.
+  void _ensureCovered(SettingsProvider st) {
+    final key = '${_configKey(st)}|$_offset';
+    if (_coveredKey == key) return;
+    _coveredKey = key;
+    _scheduleCover(st);
   }
 
   void _resetPager() {
@@ -126,8 +135,6 @@ class _DashboardState extends State<Dashboard> {
 
   void _onPageChanged(SettingsProvider st, int page) {
     setState(() => _offset = page - _kBasePage);
-    final p = _periodAt(st, _offset);
-    context.read<FinanceProvider>().ensureCovers(p.start, p.end);
   }
 
   void _setCalendar(
@@ -211,9 +218,14 @@ class _DashboardState extends State<Dashboard> {
     return Consumer<FinanceProvider>(
       builder: (context, finance, _) {
         final monthGrid = _isMonthGrid(settings);
-        final pager = monthGrid ? null : _ensurePager(settings);
+        // El personalizado es un rango fijo: no se desliza a otros periodos.
+        final fixed = settings.dashPeriod == PeriodType.custom;
+        if (fixed) _offset = 0;
+        final pager = (monthGrid || fixed) ? null : _ensurePager(settings);
+        if (!monthGrid) _ensureCovered(settings);
         final period = _periodAt(settings, _offset);
         final today = DateTime.now();
+        final periodTxs = finance.transactionsIn(period);
 
         return Scaffold(
           backgroundColor: AppColors.darkBg,
@@ -227,7 +239,7 @@ class _DashboardState extends State<Dashboard> {
                         : _PeriodSummaryCard(
                           period: period,
                           type: settings.dashPeriod,
-                          transactions: finance.transactionsIn(period),
+                          transactions: periodTxs,
                         ),
               ),
               SliverToBoxAdapter(
@@ -237,6 +249,40 @@ class _DashboardState extends State<Dashboard> {
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
                   sliver: _buildMonthGrid(finance),
+                )
+              else if (fixed && settings.dashCalendar)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                  sliver: SliverToBoxAdapter(
+                    child: _CalendarBody(
+                      period: period,
+                      transactions: periodTxs,
+                    ),
+                  ),
+                )
+              else if (fixed)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                  sliver: SliverList.builder(
+                    itemCount: period.days,
+                    itemBuilder: (context, i) {
+                      final d = addDays(period.start, i);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: SizedBox(
+                          height: 58,
+                          child: _DayCard(
+                            date: d,
+                            transactions:
+                                periodTxs
+                                    .where((t) => dayOf(t.date) == d)
+                                    .toList(),
+                            isToday: d == dayOf(today),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 )
               else
                 SliverFillRemaining(
@@ -365,14 +411,15 @@ class _DashboardState extends State<Dashboard> {
             _YearSelector(finance: finance),
             const Spacer(),
           ] else ...[
-            _ArrowBtn(
-              icon: Icons.chevron_left,
-              onTap:
-                  () => _pager?.previousPage(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeInOut,
-                  ),
-            ),
+            if (type != PeriodType.custom)
+              _ArrowBtn(
+                icon: Icons.chevron_left,
+                onTap:
+                    () => _pager?.previousPage(
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeInOut,
+                    ),
+              ),
             Expanded(
               child: GestureDetector(
                 onTap:
@@ -410,14 +457,15 @@ class _DashboardState extends State<Dashboard> {
                 ),
               ),
             ),
-            _ArrowBtn(
-              icon: Icons.chevron_right,
-              onTap:
-                  () => _pager?.nextPage(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeInOut,
-                  ),
-            ),
+            if (type != PeriodType.custom)
+              _ArrowBtn(
+                icon: Icons.chevron_right,
+                onTap:
+                    () => _pager?.nextPage(
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeInOut,
+                    ),
+              ),
           ],
           const SizedBox(width: 8),
           _ViewToggle(
@@ -732,58 +780,59 @@ class _ViewToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget seg(bool isCal, IconData icon, String label) {
       final selected = calendar == isCal;
-      return GestureDetector(
-        onTap: () => onChanged(isCal),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color:
-                selected
-                    ? AppColors.primaryPurple.withValues(alpha: 0.35)
-                    : Colors.transparent,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 15,
-                color:
-                    selected ? AppColors.textPrimary : AppColors.textSecondary,
-              ),
-              // Solo el segmento activo muestra su nombre, para ahorrar espacio.
-              if (selected) ...[
-                const SizedBox(width: 4),
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
+      return AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color:
+              selected
+                  ? AppColors.primaryPurple.withValues(alpha: 0.35)
+                  : Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 15,
+              color: selected ? AppColors.textPrimary : AppColors.textSecondary,
+            ),
+            // Solo el segmento activo muestra su nombre, para ahorrar espacio.
+            if (selected) ...[
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                 ),
-              ],
+              ),
             ],
-          ),
+          ],
         ),
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: AppColors.cardBg,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.divider),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          seg(false, Icons.view_agenda_outlined, listLabel),
-          seg(true, Icons.calendar_month_outlined, calendarLabel),
-        ],
+    // Todo el control es el área táctil: cada toque alterna la vista.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onChanged(!calendar),
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: AppColors.cardBg,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.divider),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            seg(false, Icons.view_agenda_outlined, listLabel),
+            seg(true, Icons.calendar_month_outlined, calendarLabel),
+          ],
+        ),
       ),
     );
   }
@@ -1045,6 +1094,7 @@ class _MiniTxRow extends StatelessWidget {
 
 // ─── Calendar page ───────────────────────────────────────────────────────────
 
+/// Página del PageView: el calendario del periodo con scroll vertical.
 class _CalendarPage extends StatelessWidget {
   final Period period;
   final List<Transaction> transactions;
@@ -1053,99 +1103,114 @@ class _CalendarPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+      child: _CalendarBody(period: period, transactions: transactions),
+    );
+  }
+}
+
+/// Calendario de los meses que toca el periodo, uno debajo de otro. Cada
+/// mes muestra solo sus días reales (sin días de meses vecinos, para que
+/// no haya confusión); los días fuera del periodo van apagados.
+class _CalendarBody extends StatelessWidget {
+  final Period period;
+  final List<Transaction> transactions;
+
+  const _CalendarBody({required this.period, required this.transactions});
+
+  @override
+  Widget build(BuildContext context) {
     final s = context.watch<SettingsProvider>().strings;
     final today = dayOf(DateTime.now());
-
-    // Desde el lunes de la semana del día 1 del mes donde empieza el periodo,
-    // hasta el domingo de la semana donde termina el mes (o el periodo).
-    final first = DateTime(period.start.year, period.start.month, 1);
-    final monthEnd = DateTime(first.year, first.month + 1, 0);
-    final lastShown = period.end.isAfter(monthEnd) ? period.end : monthEnd;
-    final gridStart = addDays(first, -(first.weekday - 1));
-    final gridEnd = addDays(lastShown, 7 - lastShown.weekday);
-    final total = daysBetween(gridStart, gridEnd) + 1;
-    final rows = total ~/ 7;
 
     final byDay = <DateTime, List<Transaction>>{};
     for (final t in transactions) {
       byDay.putIfAbsent(dayOf(t.date), () => []).add(t);
     }
 
-    final title =
-        (period.end.month != period.start.month ||
-                period.end.year != period.start.year)
-            ? '${s.monthsFull[period.start.month - 1]} – '
-                '${s.monthsFull[period.end.month - 1]} ${period.end.year}'
-            : '${s.monthsFull[period.start.month - 1]} ${period.start.year}';
+    final months = <DateTime>[];
+    var m = DateTime(period.start.year, period.start.month, 1);
+    final lastMonth = DateTime(period.end.year, period.end.month, 1);
+    while (!m.isAfter(lastMonth)) {
+      months.add(m);
+      m = DateTime(m.year, m.month + 1, 1);
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        const hPad = 16.0;
-        final cellW = (constraints.maxWidth - hPad * 2) / 7;
-        // Espacio para título, encabezado de días y el botón flotante.
-        final avail = constraints.maxHeight - 28 - 22 - 84;
-        final cellH = (avail / rows).clamp(40.0, cellW * 1.15);
+        final cellW = constraints.maxWidth / 7;
+        // Tamaño fijo: un periodo largo se recorre con scroll hacia abajo.
+        final cellH = (cellW * 0.95).clamp(44.0, 62.0);
 
-        return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(hPad, 4, hPad, 84),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        Widget weekHeader() => SizedBox(
+          height: 22,
+          child: Row(
             children: [
-              SizedBox(
-                height: 28,
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+              for (var i = 0; i < 7; i++)
+                SizedBox(
+                  width: cellW,
+                  child: Text(
+                    s.daysShort[i],
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: i >= 5 ? _weekendAmber : AppColors.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-              ),
-              SizedBox(
-                height: 22,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < 7; i++)
-                      SizedBox(
-                        width: cellW,
-                        child: Text(
-                          s.daysShort[i],
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color:
-                                i >= 5
-                                    ? _weekendAmber
-                                    : AppColors.textSecondary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              for (var r = 0; r < rows; r++)
-                Row(
-                  children: [
-                    for (var c = 0; c < 7; c++)
-                      SizedBox(
-                        width: cellW,
-                        height: cellH,
-                        child: () {
-                          final d = addDays(gridStart, r * 7 + c);
-                          return _CalendarCell(
-                            date: d,
-                            inPeriod: period.contains(d),
-                            isToday: d == today,
-                            transactions: byDay[d] ?? const [],
-                          );
-                        }(),
-                      ),
-                  ],
                 ),
             ],
           ),
+        );
+
+        List<Widget> monthSection(DateTime month) {
+          final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
+          final lead = month.weekday - 1; // huecos antes del día 1
+          final rows = ((lead + daysInMonth) / 7).ceil();
+          return [
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 2),
+              child: Text(
+                '${s.monthsFull[month.month - 1]} ${month.year}',
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            weekHeader(),
+            for (var r = 0; r < rows; r++)
+              Row(
+                children: [
+                  for (var c = 0; c < 7; c++)
+                    SizedBox(
+                      width: cellW,
+                      height: cellH,
+                      child: () {
+                        final idx = r * 7 + c - lead;
+                        if (idx < 0 || idx >= daysInMonth) {
+                          return const SizedBox.shrink();
+                        }
+                        final d = DateTime(month.year, month.month, idx + 1);
+                        return _CalendarCell(
+                          date: d,
+                          inPeriod: period.contains(d),
+                          isToday: d == today,
+                          transactions: byDay[d] ?? const [],
+                        );
+                      }(),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 8),
+          ];
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [for (final month in months) ...monthSection(month)],
         );
       },
     );
