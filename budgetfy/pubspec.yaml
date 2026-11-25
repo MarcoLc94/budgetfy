@@ -19,6 +19,9 @@ dependencies:
   share_plus: ^13.3.1
   file_picker: ^13.4.1
   path_provider: ^2.1.6
+  flutter_scene: ^0.24.6
+  vector_math: ^2.4.4
+  hooks: ^2.2.0
 
 dev_dependencies:
   flutter_test:
@@ -44,5 +47,20 @@ flutter:
   assets:
     - assets/logo/
     - assets/images/
+    - flutter_scene_generated/
+    - path: flutter_scene_generated/metal_ios/
+      platforms:
+        - ios
+    - path: flutter_scene_generated/metal_desktop/
+      platforms:
+        - macos
+    - path: flutter_scene_generated/opengl_es_vulkan/
+      platforms:
+        - android
+        - linux
+        - windows
+    - path: flutter_scene_generated/opengl_es/
+      platforms:
+        - web
 
 

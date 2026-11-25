@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../avatar/avatar_gender.dart';
 import '../core/app_strings.dart';
 import '../core/period.dart';
 import '../core/app_theme.dart';
@@ -16,6 +17,7 @@ class SettingsProvider extends ChangeNotifier {
   static const _kCustomStart = 'period_start';
   static const _kCustomEnd = 'period_end';
   static const _kPeriodCarry = 'period_carry';
+  static const _kAvatarGender = 'avatar_gender';
 
   SharedPreferences? _prefs;
 
@@ -28,6 +30,7 @@ class SettingsProvider extends ChangeNotifier {
   DateTime? _biweeklyAnchor;
   Period? _customRange;
   bool _periodCarry = false;
+  AvatarGender _avatarGender = AvatarGender.female;
 
   String get alias => _alias;
   String get language => _language;
@@ -38,6 +41,7 @@ class SettingsProvider extends ChangeNotifier {
   DateTime? get biweeklyAnchor => _biweeklyAnchor;
   Period? get customRange => _customRange;
   bool get periodCarry => _periodCarry;
+  AvatarGender get avatarGender => _avatarGender;
 
   PeriodConfig get periodConfig => PeriodConfig(
     _dashPeriod,
@@ -70,6 +74,10 @@ class SettingsProvider extends ChangeNotifier {
     _customRange =
         (cs != null && ce != null && !ce.isBefore(cs)) ? Period(cs, ce) : null;
     _periodCarry = _prefs!.getBool(_kPeriodCarry) ?? false;
+    _avatarGender = AvatarGender.values.firstWhere(
+      (g) => g.name == _prefs!.getString(_kAvatarGender),
+      orElse: () => AvatarGender.female,
+    );
     AppColors.setDark(_isDark);
   }
 
@@ -123,6 +131,12 @@ class SettingsProvider extends ChangeNotifier {
     _customRange = value;
     await _prefs?.setString(_kCustomStart, value.start.toIso8601String());
     await _prefs?.setString(_kCustomEnd, value.end.toIso8601String());
+    notifyListeners();
+  }
+
+  Future<void> setAvatarGender(AvatarGender value) async {
+    _avatarGender = value;
+    await _prefs?.setString(_kAvatarGender, value.name);
     notifyListeners();
   }
 

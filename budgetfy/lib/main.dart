@@ -1,3 +1,4 @@
+import 'package:budgetfy/avatar/avatar_controller.dart';
 import 'package:budgetfy/providers/concept_provider.dart';
 import 'package:budgetfy/providers/finance_provider.dart';
 import 'package:budgetfy/providers/settings_provider.dart';
@@ -26,6 +27,9 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider(create: (_) => FinanceProvider()),
         ChangeNotifierProvider(create: (_) => ConceptProvider()..load()),
+        // Un solo controlador (y un solo modelo 3D cargado) para toda la app;
+        // se libera al cerrar la app junto con el provider.
+        ChangeNotifierProvider(create: (_) => AvatarController()),
       ],
       child: Consumer<SettingsProvider>(
         builder:

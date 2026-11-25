@@ -12,6 +12,7 @@ import '../providers/concept_provider.dart';
 import '../providers/finance_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/database_service.dart';
+import '../avatar/avatar_gender.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -99,6 +100,27 @@ class SettingsScreen extends StatelessWidget {
                   label: 'USD',
                   selected: settings.currency == 'USD',
                   onTap: () => settings.setCurrency('USD'),
+                ),
+              ],
+            ),
+          ),
+          _SettingSection(
+            icon: Icons.face_retouching_natural_outlined,
+            title: s.avatar,
+            child: Row(
+              children: [
+                _OptionChip(
+                  label: s.avatarFemale,
+                  icon: Icons.face_3_outlined,
+                  selected: settings.avatarGender == AvatarGender.female,
+                  onTap: () => settings.setAvatarGender(AvatarGender.female),
+                ),
+                const SizedBox(width: 8),
+                _OptionChip(
+                  label: s.avatarMale,
+                  icon: Icons.face_6_outlined,
+                  selected: settings.avatarGender == AvatarGender.male,
+                  onTap: () => settings.setAvatarGender(AvatarGender.male),
                 ),
               ],
             ),

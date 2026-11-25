@@ -359,6 +359,11 @@ class Strings {
           : '${isIncome ? 'Recibes' : 'Pagas'} «$desc» '
               '$days ${days == 1 ? 'día' : 'días'} antes · su fecha es $originalDate';
 
+  // ── Avatar ──
+  String get avatar => isEn ? 'Avatar' : 'Avatar';
+  String get avatarFemale => isEn ? 'Female' : 'Femenino';
+  String get avatarMale => isEn ? 'Male' : 'Masculino';
+
   // ── Backup ──
   String get backup => isEn ? 'Backup' : 'Respaldo';
   String get backupHint =>
