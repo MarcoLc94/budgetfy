@@ -69,14 +69,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         actions: [
           IconButton(
             tooltip: s.settings,
-            icon: Icon(
-              Icons.settings_outlined,
-              color: AppColors.textSecondary,
-            ),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
-            ),
+            icon: Icon(Icons.settings_outlined, color: AppColors.textSecondary),
+            onPressed:
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                ),
           ),
         ],
       ),
@@ -92,10 +90,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: LinearGradient(
-                    colors: [
-                      AppColors.primaryPurple,
-                      AppColors.lightPurple,
-                    ],
+                    colors: [AppColors.primaryPurple, AppColors.lightPurple],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),

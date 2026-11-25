@@ -22,16 +22,18 @@ class MonthDetail extends StatelessWidget {
         final data = finance.getMonthData(month);
         final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
         final grouped = _groupByDay(data.transactions);
-        final sortedDays = grouped.keys.toList()
-          ..sort((a, b) => b.compareTo(a));
+        final sortedDays =
+            grouped.keys.toList()..sort((a, b) => b.compareTo(a));
 
         return Scaffold(
           backgroundColor: AppColors.darkBg,
           appBar: AppBar(
             backgroundColor: AppColors.darkBg,
             leading: IconButton(
-              icon: Icon(Icons.arrow_back_ios_new_rounded,
-                  color: AppColors.textPrimary),
+              icon: Icon(
+                Icons.arrow_back_ios_new_rounded,
+                color: AppColors.textPrimary,
+              ),
               onPressed: () => Navigator.pop(context),
             ),
             title: Text(
@@ -46,26 +48,28 @@ class MonthDetail extends StatelessWidget {
             children: [
               _buildMonthSummary(s, data, fmt),
               Expanded(
-                child: data.isEmpty
-                    ? _buildEmpty(context, finance)
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-                        itemCount: sortedDays.length,
-                        itemBuilder: (context, i) {
-                          final day = sortedDays[i];
-                          final txs = grouped[day]!;
-                          return _DaySection(day: day, transactions: txs);
-                        },
-                      ),
+                child:
+                    data.isEmpty
+                        ? _buildEmpty(context, finance)
+                        : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                          itemCount: sortedDays.length,
+                          itemBuilder: (context, i) {
+                            final day = sortedDays[i];
+                            final txs = grouped[day]!;
+                            return _DaySection(day: day, transactions: txs);
+                          },
+                        ),
               ),
             ],
           ),
           floatingActionButton: FloatingActionButton(
-            onPressed: () => AddTransactionSheet.show(
-              context,
-              finance,
-              initialDate: DateTime(year, month),
-            ),
+            onPressed:
+                () => AddTransactionSheet.show(
+                  context,
+                  finance,
+                  initialDate: DateTime(year, month),
+                ),
             backgroundColor: AppColors.primaryPurple,
             child: const Icon(Icons.add, color: Colors.white),
           ),
@@ -133,11 +137,7 @@ class MonthDetail extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.receipt_long_outlined,
-            size: 64,
-            color: AppColors.divider,
-          ),
+          Icon(Icons.receipt_long_outlined, size: 64, color: AppColors.divider),
           const SizedBox(height: 16),
           Text(
             s.noTransactions,
@@ -150,11 +150,12 @@ class MonthDetail extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           ElevatedButton.icon(
-            onPressed: () => AddTransactionSheet.show(
-              context,
-              finance,
-              initialDate: DateTime(year, month),
-            ),
+            onPressed:
+                () => AddTransactionSheet.show(
+                  context,
+                  finance,
+                  initialDate: DateTime(year, month),
+                ),
             icon: const Icon(Icons.add),
             label: Text(s.addTransaction),
             style: ElevatedButton.styleFrom(
@@ -253,9 +254,10 @@ class _DaySection extends StatelessWidget {
               Text(
                 '${isPositiveDay ? '+' : ''}${fmt.format(dayTotal)}',
                 style: TextStyle(
-                  color: isPositiveDay
-                      ? AppColors.incomeGreen
-                      : AppColors.expenseRed,
+                  color:
+                      isPositiveDay
+                          ? AppColors.incomeGreen
+                          : AppColors.expenseRed,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
@@ -338,10 +340,9 @@ class _TransactionTile extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    context
-                        .watch<SettingsProvider>()
-                        .strings
-                        .categoryLabel(transaction.category),
+                    context.watch<SettingsProvider>().strings.categoryLabel(
+                      transaction.category,
+                    ),
                     style: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 12,

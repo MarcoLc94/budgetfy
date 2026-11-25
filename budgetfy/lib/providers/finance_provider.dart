@@ -65,6 +65,7 @@ class FinanceProvider extends ChangeNotifier {
 
   int get year => _year;
   bool get isLoading => _isLoading;
+
   /// Todo lo cargado (incluye el margen fuera del año activo).
   List<Transaction> get transactions => List.unmodifiable(_transactions);
 
@@ -78,13 +79,11 @@ class FinanceProvider extends ChangeNotifier {
   RecurringSeries? seriesOf(Transaction t) =>
       t.recurringGroupId == null ? null : _series[t.recurringGroupId];
 
-  double get totalIncome => _yearTxs
-      .where((t) => t.isIncome)
-      .fold(0.0, (s, t) => s + t.amount);
+  double get totalIncome =>
+      _yearTxs.where((t) => t.isIncome).fold(0.0, (s, t) => s + t.amount);
 
-  double get totalExpenses => _yearTxs
-      .where((t) => !t.isIncome)
-      .fold(0.0, (s, t) => s + t.amount);
+  double get totalExpenses =>
+      _yearTxs.where((t) => !t.isIncome).fold(0.0, (s, t) => s + t.amount);
 
   double get yearBalance => totalIncome - totalExpenses;
 
@@ -98,19 +97,15 @@ class FinanceProvider extends ChangeNotifier {
 
   MonthData getMonthData(int month) => MonthData(
     month: month,
-    transactions: _yearTxs
-        .where((t) => t.date.month == month)
-        .toList()
-      ..sort((a, b) => b.date.compareTo(a.date)),
+    transactions:
+        _yearTxs.where((t) => t.date.month == month).toList()
+          ..sort((a, b) => b.date.compareTo(a.date)),
   );
 
   /// Carga el año (con un mes de margen a cada lado), generando antes las
   /// repeticiones de las series recurrentes que aún no existan.
-  Future<void> loadYear(int year) => _loadWindow(
-        year,
-        DateTime(year - 1, 12, 1),
-        DateTime(year + 1, 1, 31),
-      );
+  Future<void> loadYear(int year) =>
+      _loadWindow(year, DateTime(year - 1, 12, 1), DateTime(year + 1, 1, 31));
 
   /// Garantiza que [start]..[end] esté cargado; si no, recentra la ventana
   /// en el año del periodo.
@@ -155,12 +150,25 @@ class FinanceProvider extends ChangeNotifier {
   }
 
   /// Agrega un movimiento. Si es recurrente crea su serie; [until] es el
-  /// último día en que se repite (null = sin fin).
-  Future<void> add(Transaction t, {DateTime? until}) async {
+  /// último día en que se repite (null = sin fin). [payOffsetDays] y
+  /// [adjustWeekend] ajustan el día real de pago (quincenal, catorcenal,
+  /// mensual).
+  Future<void> add(
+    Transaction t, {
+    DateTime? until,
+    int payOffsetDays = 0,
+    bool adjustWeekend = false,
+  }) async {
     if (t.isRecurring) {
       final id = DatabaseService.newRecurringGroupId();
       await DatabaseService.createSeries(
-        RecurringSeries.fromTemplate(id, t, endDate: until),
+        RecurringSeries.fromTemplate(
+          id,
+          t,
+          endDate: until,
+          payOffsetDays: payOffsetDays,
+          adjustWeekend: adjustWeekend,
+        ),
       );
     } else {
       await DatabaseService.insertTransaction(t);
@@ -186,6 +194,34 @@ class FinanceProvider extends ChangeNotifier {
       amount: edited.amount,
       isIncome: edited.isIncome,
       category: edited.category,
+    );
+    await _reload();
+  }
+
+  /// Cambia la frecuencia o las reglas de pago desde [instance] en adelante:
+  /// la serie original termina antes de ese pago y se crea una nueva con
+  /// [template] (que ya trae descripción, monto, tipo, etc. editados).
+  Future<void> replaceSeriesFrom(
+    Transaction instance,
+    Transaction template, {
+    DateTime? until,
+    int payOffsetDays = 0,
+    bool adjustWeekend = false,
+  }) async {
+    final id = instance.recurringGroupId;
+    if (id == null) return;
+    final a = dayOf(instance.date);
+    final b = dayOf(template.date);
+    final split = a.isBefore(b) ? a : b;
+    await DatabaseService.endSeriesBefore(id, split);
+    await DatabaseService.createSeries(
+      RecurringSeries.fromTemplate(
+        DatabaseService.newRecurringGroupId(),
+        template.copyWith(isRecurring: true),
+        endDate: until,
+        payOffsetDays: payOffsetDays,
+        adjustWeekend: adjustWeekend,
+      ),
     );
     await _reload();
   }
@@ -242,24 +278,26 @@ class FinanceProvider extends ChangeNotifier {
   List<RecurringGroup> get recurringGroups {
     final Map<String, List<Transaction>> map = {};
     for (final t in _yearTxs.where((t) => t.isRecurring)) {
-      final key = t.recurringGroupId ??
+      final key =
+          t.recurringGroupId ??
           'legacy|${t.description}|${t.amount}|${t.isIncome}|'
               '${t.recurringType.name}|${t.category}';
       map.putIfAbsent(key, () => []).add(t);
     }
-    final groups = map.values
-        .map((txs) {
-          txs.sort((a, b) => a.date.compareTo(b.date));
-          return RecurringGroup(
-            sample: txs.first,
-            instances: txs,
-            series: seriesOf(txs.first),
+    final groups =
+        map.values.map((txs) {
+            txs.sort((a, b) => a.date.compareTo(b.date));
+            return RecurringGroup(
+              sample: txs.first,
+              instances: txs,
+              series: seriesOf(txs.first),
+            );
+          }).toList()
+          ..sort(
+            (a, b) => a.sample.description.toLowerCase().compareTo(
+              b.sample.description.toLowerCase(),
+            ),
           );
-        })
-        .toList()
-      ..sort((a, b) => a.sample.description
-          .toLowerCase()
-          .compareTo(b.sample.description.toLowerCase()));
     return groups;
   }
 

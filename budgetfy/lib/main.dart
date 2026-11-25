@@ -26,17 +26,18 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => FinanceProvider()),
       ],
       child: Consumer<SettingsProvider>(
-        builder: (context, s, _) => MaterialApp(
-          debugShowCheckedModeBanner: false,
-          title: 'Budgetfy',
-          theme: s.isDark ? AppTheme.dark : AppTheme.light,
-          initialRoute: '/',
-          routes: {
-            '/': (context) => const Splash(),
-            '/welcome': (context) => const Welcome(),
-            '/dashboard': (context) => const Layout(),
-          },
-        ),
+        builder:
+            (context, s, _) => MaterialApp(
+              debugShowCheckedModeBanner: false,
+              title: 'Budgetfy',
+              theme: s.isDark ? AppTheme.dark : AppTheme.light,
+              initialRoute: '/',
+              routes: {
+                '/': (context) => const Splash(),
+                '/welcome': (context) => const Welcome(),
+                '/dashboard': (context) => const Layout(),
+              },
+            ),
       ),
     );
   }

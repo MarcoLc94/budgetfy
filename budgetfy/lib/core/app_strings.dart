@@ -2,28 +2,80 @@ import '../core/period.dart';
 import '../models/transaction.dart';
 
 const _monthsFullEs = [
-  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
 ];
 const _monthsFullEn = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
 const _monthsShortEs = [
-  'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
-  'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic',
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
 ];
 const _monthsShortEn = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 const _daysShortEs = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const _daysShortEn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _daysFullEs = [
-  'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo',
+  'Lunes',
+  'Martes',
+  'Miércoles',
+  'Jueves',
+  'Viernes',
+  'Sábado',
+  'Domingo',
 ];
 const _daysFullEn = [
-  'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
 ];
 
 /// Las categorías se guardan en la BD con su nombre en español (canónico);
@@ -62,9 +114,10 @@ class Strings {
       isEn ? (_categoryLabelsEn[category] ?? category) : category;
 
   /// «12 de Junio 2026» / «June 12, 2026»
-  String longDate(DateTime d) => isEn
-      ? '${monthsFull[d.month - 1]} ${d.day}, ${d.year}'
-      : '${d.day} de ${monthsFull[d.month - 1]} ${d.year}';
+  String longDate(DateTime d) =>
+      isEn
+          ? '${monthsFull[d.month - 1]} ${d.day}, ${d.year}'
+          : '${d.day} de ${monthsFull[d.month - 1]} ${d.year}';
 
   // ── Dashboard ──
   String get monthly => isEn ? 'Monthly' : 'Mensual';
@@ -80,9 +133,8 @@ class Strings {
   String get noData => isEn ? 'No data' : 'Sin datos';
   String get add => isEn ? 'Add' : 'Agregar';
   String get today => isEn ? 'TODAY' : 'HOY';
-  String weekRangeSameMonth(int startDay, int endDay, String month) => isEn
-      ? '$month $startDay — $endDay'
-      : '$startDay — $endDay de $month';
+  String weekRangeSameMonth(int startDay, int endDay, String month) =>
+      isEn ? '$month $startDay — $endDay' : '$startDay — $endDay de $month';
 
   // ── Day / month detail ──
   String get noMovements => isEn ? 'No movements' : 'Sin movimientos';
@@ -97,36 +149,37 @@ class Strings {
   String get deselectAll => isEn ? 'Deselect all' : 'Deseleccionar todos';
   String get deleteSelected =>
       isEn ? 'Delete selected' : 'Eliminar seleccionados';
-  String selectedCount(int n) => isEn
-      ? '$n selected'
-      : '$n ${n == 1 ? 'seleccionado' : 'seleccionados'}';
+  String selectedCount(int n) =>
+      isEn ? '$n selected' : '$n ${n == 1 ? 'seleccionado' : 'seleccionados'}';
   String get deleteMovementsTitle =>
       isEn ? 'Delete movements?' : '¿Eliminar movimientos?';
-  String deleteMovementsBody(int n) => isEn
-      ? '$n ${n == 1 ? 'movement' : 'movements'} will be deleted. This action cannot be undone.'
-      : 'Se ${n == 1 ? 'eliminará 1 movimiento' : 'eliminarán $n movimientos'}. Esta acción no se puede deshacer.';
+  String deleteMovementsBody(int n) =>
+      isEn
+          ? '$n ${n == 1 ? 'movement' : 'movements'} will be deleted. This action cannot be undone.'
+          : 'Se ${n == 1 ? 'eliminará 1 movimiento' : 'eliminarán $n movimientos'}. Esta acción no se puede deshacer.';
   String get cancel => isEn ? 'Cancel' : 'Cancelar';
   String get delete => isEn ? 'Delete' : 'Eliminar';
   String get saldo => isEn ? 'Balance' : 'Saldo';
   String get noTransactions => isEn ? 'No transactions' : 'Sin transacciones';
-  String get addForMonthHint => isEn
-      ? 'Add income or expenses for this month'
-      : 'Agrega ingresos o gastos para este mes';
-  String get addTransaction =>
-      isEn ? 'Add transaction' : 'Agregar transacción';
+  String get addForMonthHint =>
+      isEn
+          ? 'Add income or expenses for this month'
+          : 'Agrega ingresos o gastos para este mes';
+  String get addTransaction => isEn ? 'Add transaction' : 'Agregar transacción';
 
   // ── Month type detail ──
   String get total => isEn ? 'Total' : 'Total';
-  String movementsInMonth(int n, String month) => isEn
-      ? '$n ${n == 1 ? 'movement' : 'movements'} in $month'
-      : '$n ${n == 1 ? 'movimiento' : 'movimientos'} en $month';
+  String movementsInMonth(int n, String month) =>
+      isEn
+          ? '$n ${n == 1 ? 'movement' : 'movements'} in $month'
+          : '$n ${n == 1 ? 'movimiento' : 'movimientos'} en $month';
   String get tapForDetail =>
       isEn ? 'Tap to see the detail' : 'Toca para ver el detalle';
-  String nMovements(int n) =>
-      isEn ? '$n movements' : '$n movimientos';
-  String noTypeThisMonth(String type) => isEn
-      ? 'No ${type.toLowerCase()} registered this month'
-      : 'No hay ${type.toLowerCase()} registrados este mes';
+  String nMovements(int n) => isEn ? '$n movements' : '$n movimientos';
+  String noTypeThisMonth(String type) =>
+      isEn
+          ? 'No ${type.toLowerCase()} registered this month'
+          : 'No hay ${type.toLowerCase()} registrados este mes';
 
   // ── Dashboard periods / views ──
   String periodTypeLabel(PeriodType t) {
@@ -145,18 +198,19 @@ class Strings {
         return isEn ? 'Custom' : 'Personalizado';
     }
   }
+
   String get viewLabel => isEn ? 'View' : 'Vista';
   String get listView => isEn ? 'List' : 'Lista';
   String get calendarView => isEn ? 'Calendar' : 'Calendario';
   String get pickPayday =>
       isEn ? 'Pick one of your paydays' : 'Elige uno de tus días de pago';
-  String get changePayday =>
-      isEn ? 'Change payday' : 'Cambiar día de pago';
+  String get changePayday => isEn ? 'Change payday' : 'Cambiar día de pago';
 
   // ── Period income/expense detail ──
-  String movementsCount(int n) => isEn
-      ? '$n ${n == 1 ? 'movement' : 'movements'}'
-      : '$n ${n == 1 ? 'movimiento' : 'movimientos'}';
+  String movementsCount(int n) =>
+      isEn
+          ? '$n ${n == 1 ? 'movement' : 'movements'}'
+          : '$n ${n == 1 ? 'movimiento' : 'movimientos'}';
 
   // ── Custom period ──
   String get period => isEn ? 'Period' : 'Periodo';
@@ -168,7 +222,9 @@ class Strings {
   String get next30Days => isEn ? 'Next 30 days' : 'Próximos 30 días';
   String get difference => isEn ? 'Difference' : 'Diferencia';
   String get includePrevBalance =>
-      isEn ? 'Include what I carry from before' : 'Sumar lo que traigo de antes';
+      isEn
+          ? 'Include what I carry from before'
+          : 'Sumar lo que traigo de antes';
   String prevBalanceValue(String v) =>
       isEn ? 'Balance before the period: $v' : 'Saldo antes del periodo: $v';
   String youWillHave(String v) =>
@@ -176,27 +232,30 @@ class Strings {
   String youWillOwe(String v) =>
       isEn ? 'You will be short $v' : 'Te faltarán $v';
   String get evenBalance =>
-      isEn ? 'Income and expenses are even' : 'Ingresos y gastos quedan parejos';
-  String lowestPoint(String v, String date) => isEn
-      ? 'Lowest point: $v on $date'
-      : 'Punto más bajo: $v el $date';
+      isEn
+          ? 'Income and expenses are even'
+          : 'Ingresos y gastos quedan parejos';
+  String lowestPoint(String v, String date) =>
+      isEn ? 'Lowest point: $v on $date' : 'Punto más bajo: $v el $date';
   String get runningBalance => isEn ? 'Running' : 'Acumulado';
   String periodDays(int n) =>
       isEn ? '$n ${n == 1 ? 'day' : 'days'}' : '$n ${n == 1 ? 'día' : 'días'}';
-  String get noMovementsInPeriod => isEn
-      ? 'No movements in this period'
-      : 'No hay movimientos en este periodo';
+  String get noMovementsInPeriod =>
+      isEn
+          ? 'No movements in this period'
+          : 'No hay movimientos en este periodo';
 
   // ── Paid / pending ──
-  String paidLabel(bool isIncome) => isIncome
-      ? (isEn ? 'Received' : 'Recibido')
-      : (isEn ? 'Paid' : 'Pagado');
-  String pendingLabel(bool isIncome) => isIncome
-      ? (isEn ? 'To receive' : 'Por recibir')
-      : (isEn ? 'Pending' : 'Pendiente');
-  String alreadyPaidQuestion(bool isIncome) => isIncome
-      ? (isEn ? 'Already received' : 'Ya lo recibí')
-      : (isEn ? 'Already paid' : 'Ya lo pagué');
+  String paidLabel(bool isIncome) =>
+      isIncome ? (isEn ? 'Received' : 'Recibido') : (isEn ? 'Paid' : 'Pagado');
+  String pendingLabel(bool isIncome) =>
+      isIncome
+          ? (isEn ? 'To receive' : 'Por recibir')
+          : (isEn ? 'Pending' : 'Pendiente');
+  String alreadyPaidQuestion(bool isIncome) =>
+      isIncome
+          ? (isEn ? 'Already received' : 'Ya lo recibí')
+          : (isEn ? 'Already paid' : 'Ya lo pagué');
   String get toPay => isEn ? 'To pay' : 'Por pagar';
   String get toCollect => isEn ? 'To collect' : 'Por cobrar';
   String get tapToToggle =>
@@ -215,26 +274,46 @@ class Strings {
   String get onlyThisOne => isEn ? 'Only this one' : 'Solo este';
   String get thisAndFollowing =>
       isEn ? 'This and following' : 'Este y los siguientes';
-  String get recurringEditHint => isEn
-      ? 'This movement is part of a recurring series.'
-      : 'Este movimiento es parte de una serie recurrente.';
+  String get recurringEditHint =>
+      isEn
+          ? 'This movement is part of a recurring series.'
+          : 'Este movimiento es parte de una serie recurrente.';
+
+  // ── Pay-day adjustments ──
+  String get payEarly => isEn ? 'Paid in advance' : 'Pago anticipado';
+  String daysBeforeLabel(int n) =>
+      n == 0
+          ? (isEn ? 'Same day' : 'El mismo día')
+          : (isEn
+              ? '$n ${n == 1 ? 'day' : 'days'} before'
+              : '$n ${n == 1 ? 'día' : 'días'} antes');
+  String get allowWeekendPay =>
+      isEn ? 'Allow payment on weekends' : 'Permitir pago en fin de semana';
+  String get weekendPayHint =>
+      isEn
+          ? 'If unchecked, Saturday/Sunday moves to the previous Friday'
+          : 'Si no se marca, sábado o domingo se recorre al viernes anterior';
+  String get weekendToFridayShort =>
+      isEn ? 'weekends → Fri' : 'fin de semana → vie';
 
   // ── Backup ──
   String get backup => isEn ? 'Backup' : 'Respaldo';
-  String get backupHint => isEn
-      ? 'Your data only lives on this phone. Export a backup and keep it in Drive or send it to yourself.'
-      : 'Tus datos solo viven en este teléfono. Exporta un respaldo y guárdalo en Drive o envíatelo.';
+  String get backupHint =>
+      isEn
+          ? 'Your data only lives on this phone. Export a backup and keep it in Drive or send it to yourself.'
+          : 'Tus datos solo viven en este teléfono. Exporta un respaldo y guárdalo en Drive o envíatelo.';
   String get exportBackup => isEn ? 'Export' : 'Exportar';
   String get importBackup => isEn ? 'Restore' : 'Restaurar';
-  String get restoreTitle =>
-      isEn ? 'Restore backup?' : '¿Restaurar respaldo?';
-  String get restoreBody => isEn
-      ? 'ALL current data on this phone will be replaced by the backup. This cannot be undone.'
-      : 'TODOS los datos actuales de este teléfono se reemplazarán por los del respaldo. No se puede deshacer.';
+  String get restoreTitle => isEn ? 'Restore backup?' : '¿Restaurar respaldo?';
+  String get restoreBody =>
+      isEn
+          ? 'ALL current data on this phone will be replaced by the backup. This cannot be undone.'
+          : 'TODOS los datos actuales de este teléfono se reemplazarán por los del respaldo. No se puede deshacer.';
   String get restore => isEn ? 'Restore' : 'Restaurar';
-  String restoredCount(int n) => isEn
-      ? 'Backup restored: $n movements'
-      : 'Respaldo restaurado: $n movimientos';
+  String restoredCount(int n) =>
+      isEn
+          ? 'Backup restored: $n movements'
+          : 'Respaldo restaurado: $n movimientos';
   String get backupError =>
       isEn ? 'Could not read the backup' : 'No se pudo leer el respaldo';
 
@@ -242,9 +321,10 @@ class Strings {
   String get recurring => isEn ? 'Recurring' : 'Recurrentes';
   String get noRecurring =>
       isEn ? 'No recurring movements' : 'Sin movimientos recurrentes';
-  String get recurringHint => isEn
-      ? 'Movements with repetition will appear here'
-      : 'Los movimientos con repetición aparecerán aquí';
+  String get recurringHint =>
+      isEn
+          ? 'Movements with repetition will appear here'
+          : 'Los movimientos con repetición aparecerán aquí';
   String frequencyLabel(Transaction t) {
     switch (t.recurringType) {
       case RecurringType.daily:
@@ -263,13 +343,17 @@ class Strings {
             : 'Cada ${t.recurringIntervalDays} días';
     }
   }
+
   String timesCount(int n) =>
-      isEn ? '$n ${n == 1 ? 'time' : 'times'}' : '$n ${n == 1 ? 'vez' : 'veces'}';
+      isEn
+          ? '$n ${n == 1 ? 'time' : 'times'}'
+          : '$n ${n == 1 ? 'vez' : 'veces'}';
   String get deleteSeriesTitle =>
       isEn ? 'Delete recurring series?' : '¿Eliminar serie recurrente?';
-  String deleteSeriesBody(String desc, int n) => isEn
-      ? '"$desc" and its $n ${n == 1 ? 'movement' : 'movements'} will be deleted. This action cannot be undone.'
-      : 'Se eliminará "$desc" con sus $n ${n == 1 ? 'movimiento' : 'movimientos'}. Esta acción no se puede deshacer.';
+  String deleteSeriesBody(String desc, int n) =>
+      isEn
+          ? '"$desc" and its $n ${n == 1 ? 'movement' : 'movements'} will be deleted. This action cannot be undone.'
+          : 'Se eliminará "$desc" con sus $n ${n == 1 ? 'movimiento' : 'movimientos'}. Esta acción no se puede deshacer.';
   String get deleteEverything => isEn ? 'Delete all' : 'Eliminar todo';
 
   // ── Settings ──
@@ -293,8 +377,7 @@ class Strings {
   // ── Add transaction sheet ──
   String get editTransaction =>
       isEn ? 'Edit Transaction' : 'Editar Transacción';
-  String get newTransaction =>
-      isEn ? 'Add Transaction' : 'Agregar Transacción';
+  String get newTransaction => isEn ? 'Add Transaction' : 'Agregar Transacción';
   String get expenseToggle => isEn ? 'Expense' : 'Gasto';
   String get incomeToggle => isEn ? 'Income' : 'Ingreso';
   String get description => isEn ? 'Description' : 'Descripción';
@@ -307,10 +390,12 @@ class Strings {
   String get update => isEn ? 'Update' : 'Actualizar';
   String get deleteTransaction =>
       isEn ? 'Delete transaction' : 'Eliminar transacción';
-  String get deleteTransactionConfirm => isEn
-      ? 'Are you sure you want to delete this transaction?'
-      : '¿Estás seguro de que quieres eliminar esta transacción?';
-  String get fillAllFields => isEn
-      ? 'Fill in all fields correctly'
-      : 'Completa todos los campos correctamente';
+  String get deleteTransactionConfirm =>
+      isEn
+          ? 'Are you sure you want to delete this transaction?'
+          : '¿Estás seguro de que quieres eliminar esta transacción?';
+  String get fillAllFields =>
+      isEn
+          ? 'Fill in all fields correctly'
+          : 'Completa todos los campos correctamente';
 }

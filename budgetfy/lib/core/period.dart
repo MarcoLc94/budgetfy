@@ -5,17 +5,18 @@ enum PeriodType { daily, weekly, fortnight, biweekly, monthly, custom }
 
 DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 DateTime addDays(DateTime d, int n) => DateTime(d.year, d.month, d.day + n);
-int daysBetween(DateTime a, DateTime b) => DateTime.utc(b.year, b.month, b.day)
-    .difference(DateTime.utc(a.year, a.month, a.day))
-    .inDays;
+int daysBetween(DateTime a, DateTime b) =>
+    DateTime.utc(
+      b.year,
+      b.month,
+      b.day,
+    ).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 
 class Period {
   final DateTime start;
   final DateTime end;
 
-  Period(DateTime start, DateTime end)
-      : start = dayOf(start),
-        end = dayOf(end);
+  Period(DateTime start, DateTime end) : start = dayOf(start), end = dayOf(end);
 
   int get days => daysBetween(start, end) + 1;
 
@@ -27,7 +28,9 @@ class Period {
   /// Fecha central (para decidir a qué año "pertenece" el periodo).
   DateTime get middle => addDays(start, days ~/ 2);
 
-  List<DateTime> get dayList => [for (var i = 0; i < days; i++) addDays(start, i)];
+  List<DateTime> get dayList => [
+    for (var i = 0; i < days; i++) addDays(start, i),
+  ];
 
   @override
   bool operator ==(Object other) =>
@@ -63,9 +66,14 @@ class PeriodConfig {
         return Period(monday, addDays(monday, 6));
       case PeriodType.fortnight:
         return d.day <= 15
-            ? Period(DateTime(d.year, d.month, 1), DateTime(d.year, d.month, 15))
-            : Period(DateTime(d.year, d.month, 16),
-                DateTime(d.year, d.month + 1, 0));
+            ? Period(
+              DateTime(d.year, d.month, 1),
+              DateTime(d.year, d.month, 15),
+            )
+            : Period(
+              DateTime(d.year, d.month, 16),
+              DateTime(d.year, d.month + 1, 0),
+            );
       case PeriodType.biweekly:
         final anchor = dayOf(biweeklyAnchor ?? DateTime(d.year, 1, 1));
         final k = (daysBetween(anchor, d) / 14).floor();
@@ -73,7 +81,9 @@ class PeriodConfig {
         return Period(start, addDays(start, 13));
       case PeriodType.monthly:
         return Period(
-            DateTime(d.year, d.month, 1), DateTime(d.year, d.month + 1, 0));
+          DateTime(d.year, d.month, 1),
+          DateTime(d.year, d.month + 1, 0),
+        );
       case PeriodType.custom:
         return custom ?? Period(d, addDays(d, 14));
     }
@@ -91,7 +101,8 @@ class PeriodConfig {
         return Period(addDays(p.start, 14 * n), addDays(p.end, 14 * n));
       case PeriodType.fortnight:
         // Índice global de quincena: 2 por mes.
-        final idx = (p.start.year * 12 + p.start.month - 1) * 2 +
+        final idx =
+            (p.start.year * 12 + p.start.month - 1) * 2 +
             (p.start.day <= 15 ? 0 : 1) +
             n;
         final monthIdx = idx ~/ 2; // idx siempre positivo para años reales

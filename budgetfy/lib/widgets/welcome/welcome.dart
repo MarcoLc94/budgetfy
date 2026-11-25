@@ -16,7 +16,12 @@ class _WelcomeState extends State<Welcome> {
   int _currentPage = 0;
   late final PageController _pageController;
 
-  List<Widget> get _cards => [Card1(), Card2(), Card3(), Card4(onFinish: _finish)];
+  List<Widget> get _cards => [
+    Card1(),
+    Card2(),
+    Card3(),
+    Card4(onFinish: _finish),
+  ];
 
   @override
   void initState() {
@@ -74,8 +79,7 @@ class _WelcomeState extends State<Welcome> {
               onTap: _nextPage,
               child: PageView(
                 controller: _pageController,
-                onPageChanged: (index) =>
-                    setState(() => _currentPage = index),
+                onPageChanged: (index) => setState(() => _currentPage = index),
                 children: _cards,
               ),
             ),

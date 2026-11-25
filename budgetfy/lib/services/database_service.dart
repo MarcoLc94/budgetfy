@@ -49,7 +49,9 @@ class DatabaseService {
       recurring_type TEXT NOT NULL,
       recurring_interval INTEGER NOT NULL DEFAULT 7,
       start_date TEXT NOT NULL,
-      end_date TEXT
+      end_date TEXT,
+      pay_offset INTEGER NOT NULL DEFAULT 0,
+      adjust_weekend INTEGER NOT NULL DEFAULT 0
     )
   ''';
 
@@ -67,7 +69,7 @@ class DatabaseService {
     final dbPath = join(await getDatabasesPath(), 'budgetfy.db');
     return openDatabase(
       dbPath,
-      version: 5,
+      version: 6,
       onCreate: (db, _) async {
         await db.execute(_createTransactions);
         await db.execute(_createSeries);
@@ -96,6 +98,9 @@ class DatabaseService {
         if (oldVersion < 5) {
           await _migrateToV5(db);
         }
+        if (oldVersion < 6) {
+          await _migrateToV6(db, createdInV5: oldVersion < 5);
+        }
       },
     );
   }
@@ -114,7 +119,8 @@ class DatabaseService {
       batch.update(
         'transactions',
         {'recurring_group_id': groupId},
-        where: 'is_recurring = 1 AND description = ? AND amount = ? '
+        where:
+            'is_recurring = 1 AND description = ? AND amount = ? '
             'AND is_income = ? AND recurring_type = ? AND category = ?',
         whereArgs: [
           g['description'],
@@ -168,8 +174,8 @@ class DatabaseService {
         'category': g['category'],
         'recurring_type': g['recurring_type'],
         'recurring_interval': g['recurring_interval'],
-        'start_date': DateTime(start.year, start.month, start.day)
-            .toIso8601String(),
+        'start_date':
+            DateTime(start.year, start.month, start.day).toIso8601String(),
         'end_date': null,
       });
     }
@@ -180,6 +186,22 @@ class DatabaseService {
       FROM transactions
       WHERE is_recurring = 1 AND recurring_group_id IS NOT NULL
     ''');
+  }
+
+  /// v6: ajustes de día de pago en las series (anticipo y fin de semana).
+  /// Las series existentes quedan sin ajustes. Si la tabla se acaba de crear
+  /// en esta misma migración (desde < v5) ya trae las columnas.
+  static Future<void> _migrateToV6(
+    Database db, {
+    required bool createdInV5,
+  }) async {
+    if (createdInV5) return;
+    await db.execute(
+      'ALTER TABLE recurring_series ADD COLUMN pay_offset INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      'ALTER TABLE recurring_series ADD COLUMN adjust_weekend INTEGER NOT NULL DEFAULT 0',
+    );
   }
 
   static String newRecurringGroupId({int suffix = 0}) =>
@@ -296,13 +318,16 @@ class DatabaseService {
   static Future<void> ensureRecurringForYear(int year) async {
     final db = await _database;
     await db.transaction((txn) async {
-      final pending = await txn.rawQuery('''
+      final pending = await txn.rawQuery(
+        '''
         SELECT s.* FROM recurring_series s
         WHERE NOT EXISTS (
           SELECT 1 FROM recurring_generated g
           WHERE g.series_id = s.id AND g.year = ?
         )
-      ''', [year]);
+      ''',
+        [year],
+      );
       for (final row in pending) {
         await _generateYear(txn, RecurringSeries.fromMap(row), year);
       }
@@ -332,11 +357,10 @@ class DatabaseService {
     for (final d in dates) {
       batch.insert('transactions', s.instanceAt(d).toMap());
     }
-    batch.insert(
-      'recurring_generated',
-      {'series_id': s.id, 'year': year},
-      conflictAlgorithm: ConflictAlgorithm.ignore,
-    );
+    batch.insert('recurring_generated', {
+      'series_id': s.id,
+      'year': year,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
     await batch.commit(noResult: true);
   }
 
@@ -412,12 +436,21 @@ class DatabaseService {
   static Future<void> deleteSeriesById(String seriesId) async {
     final db = await _database;
     await db.transaction((txn) async {
-      await txn.delete('transactions',
-          where: 'recurring_group_id = ?', whereArgs: [seriesId]);
-      await txn.delete('recurring_series',
-          where: 'id = ?', whereArgs: [seriesId]);
-      await txn.delete('recurring_generated',
-          where: 'series_id = ?', whereArgs: [seriesId]);
+      await txn.delete(
+        'transactions',
+        where: 'recurring_group_id = ?',
+        whereArgs: [seriesId],
+      );
+      await txn.delete(
+        'recurring_series',
+        where: 'id = ?',
+        whereArgs: [seriesId],
+      );
+      await txn.delete(
+        'recurring_generated',
+        where: 'series_id = ?',
+        whereArgs: [seriesId],
+      );
     });
   }
 
@@ -431,7 +464,8 @@ class DatabaseService {
     final db = await _database;
     await db.delete(
       'transactions',
-      where: 'is_recurring = 1 AND recurring_group_id IS NULL '
+      where:
+          'is_recurring = 1 AND recurring_group_id IS NULL '
           'AND description = ? AND amount = ? '
           'AND is_income = ? AND recurring_type = ? AND category = ?',
       whereArgs: [
@@ -468,7 +502,8 @@ class DatabaseService {
     final format = data['format'];
     if (format is! int || format > backupFormatVersion) {
       throw const FormatException(
-          'El respaldo es de una versión más nueva de la app');
+        'El respaldo es de una versión más nueva de la app',
+      );
     }
     List<Map<String, dynamic>> rows(String key) =>
         ((data[key] as List?) ?? const [])
@@ -499,8 +534,11 @@ class DatabaseService {
         batch.insert('recurring_series', s);
       }
       for (final g in generated) {
-        batch.insert('recurring_generated', g,
-            conflictAlgorithm: ConflictAlgorithm.ignore);
+        batch.insert(
+          'recurring_generated',
+          g,
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
       }
       await batch.commit(noResult: true);
     });

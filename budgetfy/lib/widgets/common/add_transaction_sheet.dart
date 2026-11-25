@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/app_theme.dart';
+import '../../models/recurring_series.dart';
 import '../../models/transaction.dart';
 import '../../providers/finance_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../services/recurrence.dart';
 
 const _incomeCategories = ['Salario', 'Freelance', 'Inversión', 'Bono', 'Otro'];
 const _expenseCategories = [
@@ -45,12 +47,13 @@ class AddTransactionSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => AddTransactionSheet(
-        provider: provider,
-        initialDate: initialDate,
-        initialTransaction: initialTransaction,
-        initialIsIncome: initialIsIncome,
-      ),
+      builder:
+          (_) => AddTransactionSheet(
+            provider: provider,
+            initialDate: initialDate,
+            initialTransaction: initialTransaction,
+            initialIsIncome: initialIsIncome,
+          ),
     );
   }
 
@@ -73,8 +76,27 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
   // Si el usuario tocó el interruptor, ya no se recalcula al cambiar la fecha.
   bool _paidTouched = false;
   DateTime? _until;
+  int _payOffset = 0;
+  bool _allowWeekendPay = false;
 
   bool get _isEditMode => widget.initialTransaction != null;
+
+  /// Serie a la que pertenece el movimiento que se edita (si es recurrente).
+  RecurringSeries? _series;
+
+  /// ¿Se cambió la frecuencia o las reglas de pago de la serie?
+  bool get _rulesChanged {
+    final s = _series;
+    if (s == null) return false;
+    final interval = int.tryParse(_intervalController.text) ?? s.intervalDays;
+    final adjustable = supportsPayAdjust(_recurringType);
+    return _recurringType != s.type ||
+        (_recurringType == RecurringType.custom &&
+            interval != s.intervalDays) ||
+        _until != s.endDate ||
+        (adjustable ? _payOffset : 0) != s.payOffsetDays ||
+        (adjustable && !_allowWeekendPay) != s.adjustWeekend;
+  }
 
   @override
   void initState() {
@@ -94,6 +116,18 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       _intervalController.text = t.recurringIntervalDays.toString();
       _isPaid = t.isPaid;
       _paidTouched = true;
+      // Al editar un pago de una serie se cargan sus reglas para poder
+      // cambiarlas (aplica desde este pago en adelante).
+      _series = widget.provider.seriesOf(t);
+      final series = _series;
+      if (series != null) {
+        _recurringType = series.type;
+        _intervalController.text = series.intervalDays.toString();
+        _until = series.endDate;
+        _payOffset = series.payOffsetDays;
+        _allowWeekendPay =
+            supportsPayAdjust(series.type) ? !series.adjustWeekend : false;
+      }
     } else {
       _selectedDate = widget.initialDate ?? DateTime.now();
       _isPaid = defaultPaidFor(_selectedDate);
@@ -127,15 +161,16 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       initialDate: _selectedDate,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: ColorScheme.dark(
-            primary: AppColors.primaryPurple,
-            surface: AppColors.cardBg,
+      builder:
+          (context, child) => Theme(
+            data: Theme.of(context).copyWith(
+              colorScheme: ColorScheme.dark(
+                primary: AppColors.primaryPurple,
+                surface: AppColors.cardBg,
+              ),
+            ),
+            child: child!,
           ),
-        ),
-        child: child!,
-      ),
     );
     if (picked != null) {
       setState(() {
@@ -159,35 +194,43 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
 
   /// Pregunta si un cambio aplica solo a esta repetición o a las siguientes.
   /// Devuelve null si el usuario cancela.
-  Future<_Scope?> _askScope(String title) {
+  Future<_Scope?> _askScope(String title, {bool allowOnlyThis = true}) {
     final s = context.read<SettingsProvider>().strings;
     return showDialog<_Scope>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surfaceBg,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(title, style: TextStyle(color: AppColors.textPrimary)),
-        content: Text(
-          s.recurringEditHint,
-          style: TextStyle(color: AppColors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(s.cancel,
-                style: TextStyle(color: AppColors.textSecondary)),
+      builder:
+          (ctx) => AlertDialog(
+            backgroundColor: AppColors.surfaceBg,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Text(title, style: TextStyle(color: AppColors.textPrimary)),
+            content: Text(
+              s.recurringEditHint,
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(
+                  s.cancel,
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              ),
+              if (allowOnlyThis)
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, _Scope.one),
+                  child: Text(s.onlyThisOne),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, _Scope.following),
+                child: Text(
+                  s.thisAndFollowing,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, _Scope.one),
-            child: Text(s.onlyThisOne),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, _Scope.following),
-            child: Text(s.thisAndFollowing,
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
     );
   }
 
@@ -202,8 +245,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
     if (desc.isEmpty || amount == null || amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content:
-              Text(context.read<SettingsProvider>().strings.fillAllFields),
+          content: Text(context.read<SettingsProvider>().strings.fillAllFields),
         ),
       );
       return;
@@ -221,9 +263,9 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       debugPrint('Error guardando movimiento: $e');
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error: $e')));
       }
       return;
     }
@@ -243,7 +285,32 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
         category: _selectedCategory,
         isPaid: _isPaid,
       );
-      final seriesFieldsChanged = desc != original.description ||
+      // Cambiar frecuencia/reglas solo puede aplicar de aquí en adelante:
+      // la serie termina antes de este pago y nace una nueva con las reglas
+      // nuevas (y los demás cambios de descripción, monto, etc.).
+      if (_isSeriesInstance && _rulesChanged) {
+        final s = context.read<SettingsProvider>().strings;
+        final scope = await _askScope(
+          s.applyChangesTitle,
+          allowOnlyThis: false,
+        );
+        if (scope == null) return false;
+        final interval = int.tryParse(_intervalController.text) ?? 7;
+        final adjustable = supportsPayAdjust(_recurringType);
+        await widget.provider.replaceSeriesFrom(
+          original,
+          edited.copyWith(
+            recurringType: _recurringType,
+            recurringIntervalDays: interval > 0 ? interval : 1,
+          ),
+          until: _until,
+          payOffsetDays: adjustable ? _payOffset : 0,
+          adjustWeekend: adjustable && !_allowWeekendPay,
+        );
+        return true;
+      }
+      final seriesFieldsChanged =
+          desc != original.description ||
           amount != original.amount ||
           _isIncome != original.isIncome ||
           _selectedCategory != original.category;
@@ -273,6 +340,8 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
           isPaid: _isPaid,
         ),
         until: _isRecurring ? _until : null,
+        payOffsetDays: supportsPayAdjust(_recurringType) ? _payOffset : 0,
+        adjustWeekend: supportsPayAdjust(_recurringType) && !_allowWeekendPay,
       );
     }
     return true;
@@ -294,34 +363,37 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
     }
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surfaceBg,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          s.deleteTransaction,
-          style: TextStyle(color: AppColors.textPrimary),
-        ),
-        content: Text(
-          s.deleteTransactionConfirm,
-          style: TextStyle(color: AppColors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(
-              s.cancel,
+      builder:
+          (ctx) => AlertDialog(
+            backgroundColor: AppColors.surfaceBg,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Text(
+              s.deleteTransaction,
+              style: TextStyle(color: AppColors.textPrimary),
+            ),
+            content: Text(
+              s.deleteTransactionConfirm,
               style: TextStyle(color: AppColors.textSecondary),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(
+                  s.cancel,
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(
+                  s.delete,
+                  style: TextStyle(color: AppColors.expenseRed),
+                ),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              s.delete,
-              style: TextStyle(color: AppColors.expenseRed),
-            ),
-          ),
-        ],
-      ),
     );
 
     if (confirmed == true && mounted) {
@@ -378,7 +450,9 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
             const SizedBox(height: 12),
             TextField(
               controller: _amountController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               inputFormatters: [
                 FilteringTextInputFormatter.allow(RegExp(r'[\d.,]')),
               ],
@@ -406,28 +480,48 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                 value: _isPaid,
                 label: s.alreadyPaidQuestion(_isIncome),
                 isIncome: _isIncome,
-                onChanged: (v) => setState(() {
-                  _isPaid = v;
-                  _paidTouched = true;
-                }),
+                onChanged:
+                    (v) => setState(() {
+                      _isPaid = v;
+                      _paidTouched = true;
+                    }),
               ),
             ],
             if (_isSeriesInstance) ...[
               const SizedBox(height: 8),
               Row(
                 children: [
-                  Icon(Icons.repeat_rounded,
-                      size: 14, color: AppColors.textSecondary),
+                  Icon(
+                    Icons.repeat_rounded,
+                    size: 14,
+                    color: AppColors.textSecondary,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       s.recurringEditHint,
                       style: TextStyle(
-                          color: AppColors.textSecondary, fontSize: 12),
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 ],
               ),
+              if (_series != null)
+                _RecurringOptions(
+                  selectedType: _recurringType,
+                  onTypeChanged: (t) => setState(() => _recurringType = t),
+                  intervalController: _intervalController,
+                  until: _until,
+                  onUntilTap: _pickUntil,
+                  onNoEnd: () => setState(() => _until = null),
+                  payOffset: _payOffset,
+                  onPayOffset: (v) => setState(() => _payOffset = v),
+                  allowWeekendPay: _allowWeekendPay,
+                  onAllowWeekendPay:
+                      (v) => setState(() => _allowWeekendPay = v),
+                ),
             ],
             if (!_isEditMode) ...[
               const SizedBox(height: 12),
@@ -438,17 +532,23 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
               AnimatedSize(
                 duration: const Duration(milliseconds: 250),
                 curve: Curves.easeInOut,
-                child: _isRecurring
-                    ? _RecurringOptions(
-                        selectedType: _recurringType,
-                        onTypeChanged: (t) =>
-                            setState(() => _recurringType = t),
-                        intervalController: _intervalController,
-                        until: _until,
-                        onUntilTap: _pickUntil,
-                        onNoEnd: () => setState(() => _until = null),
-                      )
-                    : const SizedBox.shrink(),
+                child:
+                    _isRecurring
+                        ? _RecurringOptions(
+                          selectedType: _recurringType,
+                          onTypeChanged:
+                              (t) => setState(() => _recurringType = t),
+                          intervalController: _intervalController,
+                          until: _until,
+                          onUntilTap: _pickUntil,
+                          onNoEnd: () => setState(() => _until = null),
+                          payOffset: _payOffset,
+                          onPayOffset: (v) => setState(() => _payOffset = v),
+                          allowWeekendPay: _allowWeekendPay,
+                          onAllowWeekendPay:
+                              (v) => setState(() => _allowWeekendPay = v),
+                        )
+                        : const SizedBox.shrink(),
               ),
             ],
             const SizedBox(height: 16),
@@ -460,17 +560,18 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: categories
-                  .map(
-                    (cat) => _CategoryChip(
-                      label: s.categoryLabel(cat),
-                      selected: cat == _selectedCategory,
-                      isIncome: _isIncome,
-                      isSavings: cat == kSavingsCategory,
-                      onTap: () => setState(() => _selectedCategory = cat),
-                    ),
-                  )
-                  .toList(),
+              children:
+                  categories
+                      .map(
+                        (cat) => _CategoryChip(
+                          label: s.categoryLabel(cat),
+                          selected: cat == _selectedCategory,
+                          isIncome: _isIncome,
+                          isSavings: cat == kSavingsCategory,
+                          onTap: () => setState(() => _selectedCategory = cat),
+                        ),
+                      )
+                      .toList(),
             ),
             const SizedBox(height: 28),
             SizedBox(
@@ -479,29 +580,30 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
               child: ElevatedButton(
                 onPressed: _saving ? null : _save,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _isIncome
-                      ? AppColors.incomeGreen
-                      : AppColors.primaryPurple,
-                  foregroundColor: _isIncome
-                      ? AppColors.darkBg
-                      : AppColors.textPrimary,
+                  backgroundColor:
+                      _isIncome
+                          ? AppColors.incomeGreen
+                          : AppColors.primaryPurple,
+                  foregroundColor:
+                      _isIncome ? AppColors.darkBg : AppColors.textPrimary,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                child: _saving
-                    ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(
-                        _isEditMode ? s.update : s.save,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                child:
+                    _saving
+                        ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                        : Text(
+                          _isEditMode ? s.update : s.save,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
               ),
             ),
             if (_isEditMode) ...[
@@ -592,17 +694,22 @@ class _ToggleOption extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
-            color: selected ? color.withValues(alpha: 0.15) : Colors.transparent,
+            color:
+                selected ? color.withValues(alpha: 0.15) : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
-            border: selected
-                ? Border.all(color: color.withValues(alpha: 0.4))
-                : null,
+            border:
+                selected
+                    ? Border.all(color: color.withValues(alpha: 0.4))
+                    : null,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon,
-                  color: selected ? color : AppColors.textSecondary, size: 18),
+              Icon(
+                icon,
+                color: selected ? color : AppColors.textSecondary,
+                size: 18,
+              ),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -640,12 +747,18 @@ class _DateField extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(Icons.calendar_today_outlined,
-                color: AppColors.textSecondary, size: 18),
+            Icon(
+              Icons.calendar_today_outlined,
+              color: AppColors.textSecondary,
+              size: 18,
+            ),
             const SizedBox(width: 12),
-            Text(
-              label,
-              style: TextStyle(color: AppColors.textPrimary, fontSize: 15),
+            Expanded(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 15),
+              ),
             ),
           ],
         ),
@@ -670,14 +783,16 @@ class _RecurringToggle extends StatelessWidget {
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: value
-              ? AppColors.primaryPurple.withValues(alpha: 0.12)
-              : AppColors.cardBg,
+          color:
+              value
+                  ? AppColors.primaryPurple.withValues(alpha: 0.12)
+                  : AppColors.cardBg,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: value
-                ? AppColors.primaryPurple.withValues(alpha: 0.6)
-                : AppColors.divider,
+            color:
+                value
+                    ? AppColors.primaryPurple.withValues(alpha: 0.6)
+                    : AppColors.divider,
           ),
         ),
         child: Row(
@@ -692,7 +807,8 @@ class _RecurringToggle extends StatelessWidget {
               child: Text(
                 context.watch<SettingsProvider>().strings.recurrente,
                 style: TextStyle(
-                  color: value ? AppColors.textPrimary : AppColors.textSecondary,
+                  color:
+                      value ? AppColors.textPrimary : AppColors.textSecondary,
                   fontWeight: FontWeight.w600,
                   fontSize: 14,
                 ),
@@ -744,6 +860,10 @@ class _RecurringOptions extends StatelessWidget {
   final DateTime? until;
   final VoidCallback onUntilTap;
   final VoidCallback onNoEnd;
+  final int payOffset;
+  final void Function(int) onPayOffset;
+  final bool allowWeekendPay;
+  final void Function(bool) onAllowWeekendPay;
 
   const _RecurringOptions({
     required this.selectedType,
@@ -752,6 +872,10 @@ class _RecurringOptions extends StatelessWidget {
     required this.until,
     required this.onUntilTap,
     required this.onNoEnd,
+    required this.payOffset,
+    required this.onPayOffset,
+    required this.allowWeekendPay,
+    required this.onAllowWeekendPay,
   });
 
   @override
@@ -764,38 +888,45 @@ class _RecurringOptions extends StatelessWidget {
         Wrap(
           spacing: 6,
           runSpacing: 6,
-          children: RecurringType.values.map((type) {
-            final selected = selectedType == type;
-            return GestureDetector(
-              onTap: () => onTypeChanged(type),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding:
-                    const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-                decoration: BoxDecoration(
-                  color: selected
-                      ? AppColors.primaryPurple.withValues(alpha: 0.2)
-                      : AppColors.cardBg,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: selected
-                        ? AppColors.primaryPurple.withValues(alpha: 0.7)
-                        : AppColors.divider,
+          children:
+              RecurringType.values.map((type) {
+                final selected = selectedType == type;
+                return GestureDetector(
+                  onTap: () => onTypeChanged(type),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 8,
+                      horizontal: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color:
+                          selected
+                              ? AppColors.primaryPurple.withValues(alpha: 0.2)
+                              : AppColors.cardBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color:
+                            selected
+                                ? AppColors.primaryPurple.withValues(alpha: 0.7)
+                                : AppColors.divider,
+                      ),
+                    ),
+                    child: Text(
+                      _recurringLabel(context, type),
+                      style: TextStyle(
+                        color:
+                            selected
+                                ? AppColors.lightPurple
+                                : AppColors.textSecondary,
+                        fontSize: 12,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.normal,
+                      ),
+                    ),
                   ),
-                ),
-                child: Text(
-                  _recurringLabel(context, type),
-                  style: TextStyle(
-                    color: selected
-                        ? AppColors.lightPurple
-                        : AppColors.textSecondary,
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
+                );
+              }).toList(),
         ),
         if (selectedType == RecurringType.custom) ...[
           const SizedBox(height: 10),
@@ -837,10 +968,128 @@ class _RecurringOptions extends StatelessWidget {
             ],
           ),
         ],
+        if (supportsPayAdjust(selectedType)) ...[
+          const SizedBox(height: 10),
+          _PayAdjustOptions(
+            payOffset: payOffset,
+            onPayOffset: onPayOffset,
+            allowWeekendPay: allowWeekendPay,
+            onAllowWeekendPay: onAllowWeekendPay,
+          ),
+        ],
         const SizedBox(height: 10),
         _UntilRow(until: until, onUntilTap: onUntilTap, onNoEnd: onNoEnd),
         const SizedBox(height: 4),
       ],
+    );
+  }
+}
+
+/// Ajustes del día real de pago para sueldos: anticipo y fines de semana.
+class _PayAdjustOptions extends StatelessWidget {
+  final int payOffset;
+  final void Function(int) onPayOffset;
+  final bool allowWeekendPay;
+  final void Function(bool) onAllowWeekendPay;
+
+  const _PayAdjustOptions({
+    required this.payOffset,
+    required this.onPayOffset,
+    required this.allowWeekendPay,
+    required this.onAllowWeekendPay,
+  });
+
+  static const _maxOffset = 5;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<SettingsProvider>().strings;
+    Widget stepBtn(IconData icon, VoidCallback? onTap) => GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 30,
+        height: 30,
+        decoration: BoxDecoration(
+          color: AppColors.cardBg,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.divider),
+        ),
+        child: Icon(
+          icon,
+          size: 16,
+          color: onTap == null ? AppColors.divider : AppColors.textPrimary,
+        ),
+      ),
+    );
+
+    // Material (no Container con color) para que el CheckboxListTile pinte
+    // bien su efecto al tocarlo.
+    return Material(
+      color: AppColors.cardBg.withValues(alpha: 0.5),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: AppColors.divider),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 4, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    s.payEarly,
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                stepBtn(
+                  Icons.remove,
+                  payOffset > 0 ? () => onPayOffset(payOffset - 1) : null,
+                ),
+                SizedBox(
+                  width: 96,
+                  child: Text(
+                    s.daysBeforeLabel(payOffset),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                stepBtn(
+                  Icons.add,
+                  payOffset < _maxOffset
+                      ? () => onPayOffset(payOffset + 1)
+                      : null,
+                ),
+                const SizedBox(width: 8),
+              ],
+            ),
+            CheckboxListTile(
+              value: allowWeekendPay,
+              onChanged: (v) => onAllowWeekendPay(v ?? false),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              activeColor: AppColors.primaryPurple,
+              title: Text(
+                s.allowWeekendPay,
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
+              ),
+              subtitle: Text(
+                s.weekendPayHint,
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -860,37 +1109,37 @@ class _UntilRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<SettingsProvider>().strings;
     Widget chip(String label, bool selected, VoidCallback onTap) => Expanded(
-          child: GestureDetector(
-            onTap: onTap,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
-              decoration: BoxDecoration(
-                color: selected
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+          decoration: BoxDecoration(
+            color:
+                selected
                     ? AppColors.primaryPurple.withValues(alpha: 0.2)
                     : AppColors.cardBg,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: selected
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color:
+                  selected
                       ? AppColors.primaryPurple.withValues(alpha: 0.7)
                       : AppColors.divider,
-                ),
-              ),
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: selected
-                      ? AppColors.lightPurple
-                      : AppColors.textSecondary,
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
-                ),
-              ),
             ),
           ),
-        );
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: selected ? AppColors.lightPurple : AppColors.textSecondary,
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
+            ),
+          ),
+        ),
+      ),
+    );
 
     return Row(
       children: [
@@ -929,11 +1178,9 @@ class _PaidToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = isIncome ? AppColors.incomeGreen : AppColors.mintGreen;
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.cardBg,
-        borderRadius: BorderRadius.circular(12),
-      ),
+    return Material(
+      color: AppColors.cardBg,
+      borderRadius: BorderRadius.circular(12),
       child: SwitchListTile(
         value: value,
         onChanged: onChanged,
@@ -979,9 +1226,10 @@ class _CategoryChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isSavings
-        ? AppColors.savingsBlue
-        : (isIncome ? AppColors.incomeGreen : AppColors.primaryPurple);
+    final color =
+        isSavings
+            ? AppColors.savingsBlue
+            : (isIncome ? AppColors.incomeGreen : AppColors.primaryPurple);
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -990,9 +1238,7 @@ class _CategoryChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? color.withValues(alpha: 0.2) : AppColors.cardBg,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: selected ? color : AppColors.divider,
-          ),
+          border: Border.all(color: selected ? color : AppColors.divider),
         ),
         child: Text(
           label,

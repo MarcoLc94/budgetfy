@@ -40,10 +40,10 @@ class SettingsProvider extends ChangeNotifier {
   bool get periodCarry => _periodCarry;
 
   PeriodConfig get periodConfig => PeriodConfig(
-        _dashPeriod,
-        biweeklyAnchor: _biweeklyAnchor,
-        custom: _customRange,
-      );
+    _dashPeriod,
+    biweeklyAnchor: _biweeklyAnchor,
+    custom: _customRange,
+  );
 
   Strings get strings => _language == 'en' ? Strings.en : Strings.es;
 
@@ -62,8 +62,9 @@ class SettingsProvider extends ChangeNotifier {
       orElse: () => PeriodType.weekly,
     );
     _dashCalendar = _prefs!.getBool(_kDashCalendar) ?? true;
-    _biweeklyAnchor =
-        DateTime.tryParse(_prefs!.getString(_kBiweeklyAnchor) ?? '');
+    _biweeklyAnchor = DateTime.tryParse(
+      _prefs!.getString(_kBiweeklyAnchor) ?? '',
+    );
     final cs = DateTime.tryParse(_prefs!.getString(_kCustomStart) ?? '');
     final ce = DateTime.tryParse(_prefs!.getString(_kCustomEnd) ?? '');
     _customRange =
@@ -111,7 +112,10 @@ class SettingsProvider extends ChangeNotifier {
 
   Future<void> setBiweeklyAnchor(DateTime value) async {
     _biweeklyAnchor = dayOf(value);
-    await _prefs?.setString(_kBiweeklyAnchor, _biweeklyAnchor!.toIso8601String());
+    await _prefs?.setString(
+      _kBiweeklyAnchor,
+      _biweeklyAnchor!.toIso8601String(),
+    );
     notifyListeners();
   }
 

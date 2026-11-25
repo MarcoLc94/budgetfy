@@ -38,20 +38,23 @@ class RecurringList extends StatelessWidget {
               ),
             ),
           ),
-          body: groups.isEmpty
-              ? _buildEmpty(s)
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                  itemCount: groups.length,
-                  itemBuilder: (context, i) => _RecurringCard(
-                    group: groups[i],
-                    onDelete: () => _confirmAndDelete(
-                      context,
-                      finance,
-                      groups[i],
-                    ),
+          body:
+              groups.isEmpty
+                  ? _buildEmpty(s)
+                  : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                    itemCount: groups.length,
+                    itemBuilder:
+                        (context, i) => _RecurringCard(
+                          group: groups[i],
+                          onDelete:
+                              () => _confirmAndDelete(
+                                context,
+                                finance,
+                                groups[i],
+                              ),
+                        ),
                   ),
-                ),
         );
       },
     );
@@ -86,39 +89,40 @@ class RecurringList extends StatelessWidget {
     final s = context.read<SettingsProvider>().strings;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.cardBg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        title: Text(
-          s.deleteSeriesTitle,
-          style: TextStyle(color: AppColors.textPrimary, fontSize: 18),
-        ),
-        content: Text(
-          s.deleteSeriesBody(group.sample.description, group.count),
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(
-              s.cancel,
-              style: TextStyle(color: AppColors.textSecondary),
+      builder:
+          (ctx) => AlertDialog(
+            backgroundColor: AppColors.cardBg,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
             ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              s.deleteEverything,
-              style: TextStyle(
-                color: AppColors.expenseRed,
-                fontWeight: FontWeight.bold,
+            title: Text(
+              s.deleteSeriesTitle,
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 18),
+            ),
+            content: Text(
+              s.deleteSeriesBody(group.sample.description, group.count),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(
+                  s.cancel,
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
               ),
-            ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(
+                  s.deleteEverything,
+                  style: TextStyle(
+                    color: AppColors.expenseRed,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
     );
 
     if (confirmed == true) {
@@ -185,7 +189,9 @@ class _RecurringCard extends StatelessWidget {
                     ),
                     Text(
                       '${s.categoryLabel(t.category)} · ${s.frequencyLabel(t)}'
-                      '${group.series == null ? '' : ' · ${group.series!.endDate == null ? s.noEndShort : s.untilShort(_shortDate(s, group.series!.endDate!))}'}',
+                      '${group.series == null ? '' : ' · ${group.series!.endDate == null ? s.noEndShort : s.untilShort(_shortDate(s, group.series!.endDate!))}'}'
+                      '${(group.series?.payOffsetDays ?? 0) > 0 ? ' · ${s.daysBeforeLabel(group.series!.payOffsetDays)}' : ''}'
+                      '${group.series?.adjustWeekend == true ? ' · ${s.weekendToFridayShort}' : ''}',
                       style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 12,
@@ -225,8 +231,10 @@ class _RecurringCard extends StatelessWidget {
               GestureDetector(
                 onTap: onDelete,
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.expenseRed.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),

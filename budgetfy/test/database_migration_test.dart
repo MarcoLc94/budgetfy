@@ -1,9 +1,10 @@
 import 'package:budgetfy/models/recurring_series.dart';
 import 'package:budgetfy/models/transaction.dart';
+import 'package:budgetfy/providers/finance_provider.dart';
 import 'package:budgetfy/services/database_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' hide Transaction;
 
 /// Esquema tal como estaba en la versión 4 (la que tienen los teléfonos con
 /// la app anterior instalada).
@@ -190,5 +191,99 @@ void main() {
     expect((await DatabaseService.getByYear(2026)).length, 2); // nov, dic
     await DatabaseService.ensureRecurringForYear(2027);
     expect((await DatabaseService.getByYear(2027)).length, 4); // ene..abr
+  });
+
+  test('migración v5 → v6: series existentes quedan sin ajustes', () async {
+    await DatabaseService.closeForTest();
+    await databaseFactory.deleteDatabase(dbPath);
+    final db = await databaseFactory.openDatabase(dbPath,
+        options: OpenDatabaseOptions(
+          version: 5,
+          onCreate: (db, _) async {
+            await db.execute(_v4Schema);
+            await db.execute(
+                'ALTER TABLE transactions ADD COLUMN is_paid INTEGER NOT NULL DEFAULT 1');
+            await db.execute('''
+              CREATE TABLE recurring_series(id TEXT PRIMARY KEY,
+                description TEXT NOT NULL, amount REAL NOT NULL,
+                is_income INTEGER NOT NULL, category TEXT NOT NULL,
+                recurring_type TEXT NOT NULL,
+                recurring_interval INTEGER NOT NULL DEFAULT 7,
+                start_date TEXT NOT NULL, end_date TEXT)''');
+            await db.execute('''
+              CREATE TABLE recurring_generated(series_id TEXT NOT NULL,
+                year INTEGER NOT NULL, PRIMARY KEY(series_id, year))''');
+            await db.insert('recurring_series', {
+              'id': 'rg_v5',
+              'description': 'Sueldo',
+              'amount': 9000.0,
+              'is_income': 1,
+              'category': 'Salario',
+              'recurring_type': 'monthly',
+              'start_date': DateTime(2027, 1, 1).toIso8601String(),
+            });
+          },
+        ));
+    await db.close();
+
+    final s = (await DatabaseService.getAllSeries()).single;
+    expect(s.payOffsetDays, 0);
+    expect(s.adjustWeekend, isFalse);
+    // Sin ajustes: el sábado 1 de enero de 2028 sigue siendo ese día.
+    await DatabaseService.ensureRecurringForYear(2028);
+    final y2028 = await DatabaseService.getByYear(2028);
+    expect(y2028.any((t) => t.date == DateTime(2028, 1, 1)), isTrue);
+  });
+
+  test('editar reglas: "cada 15 días" desde 30 nov pasa a quincenal',
+      () async {
+    await DatabaseService.closeForTest();
+    await databaseFactory.deleteDatabase(dbPath);
+    final finance = FinanceProvider();
+    await finance.add(
+      Transaction(
+        description: 'Sueldo',
+        amount: 8000,
+        isIncome: true,
+        date: DateTime(2026, 11, 30),
+        category: 'Salario',
+        isRecurring: true,
+        recurringType: RecurringType.custom,
+        recurringIntervalDays: 15,
+      ),
+    );
+    await finance.loadYear(2026);
+    final dec = finance.transactions
+        .where((t) => t.date.year == 2026 && t.date.month == 12)
+        .map((t) => t.date.day)
+        .toList()
+      ..sort();
+    expect(dec, [15, 30]); // el comportamiento que reportó el usuario
+
+    final first = finance.transactions
+        .singleWhere((t) => t.date == DateTime(2026, 11, 30));
+    await finance.replaceSeriesFrom(
+      first,
+      first.copyWith(recurringType: RecurringType.fortnight),
+      adjustWeekend: true,
+    );
+
+    expect((await DatabaseService.getAllSeries()).length, 1);
+    final y2026 = (await DatabaseService.getByYear(2026))
+        .map((t) => t.date)
+        .toList()
+      ..sort();
+    expect(y2026, [
+      DateTime(2026, 11, 30),
+      DateTime(2026, 12, 15),
+      DateTime(2026, 12, 31),
+    ]);
+    await DatabaseService.ensureRecurringForYear(2027);
+    final jan = (await DatabaseService.getByYear(2027))
+        .where((t) => t.date.month == 1)
+        .map((t) => t.date.day)
+        .toList()
+      ..sort();
+    expect(jan, [15, 29]); // 31 ene 2027 es domingo -> viernes 29
   });
 }

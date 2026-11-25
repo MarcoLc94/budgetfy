@@ -20,9 +20,11 @@ class PaidChip extends StatelessWidget {
     final color = paid ? AppColors.incomeGreen : const Color(0xFFFFB347);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: enabled && transaction.id != null
-          ? () => context.read<FinanceProvider>().setPaid(transaction, !paid)
-          : null,
+      onTap:
+          enabled && transaction.id != null
+              ? () =>
+                  context.read<FinanceProvider>().setPaid(transaction, !paid)
+              : null,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(

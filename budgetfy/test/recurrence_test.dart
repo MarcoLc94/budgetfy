@@ -8,6 +8,8 @@ RecurringSeries series(
   DateTime start, {
   DateTime? end,
   int interval = 7,
+  int offset = 0,
+  bool weekend = false,
 }) =>
     RecurringSeries(
       id: 'x',
@@ -19,6 +21,8 @@ RecurringSeries series(
       intervalDays: interval,
       startDate: start,
       endDate: end,
+      payOffsetDays: offset,
+      adjustWeekend: weekend,
     );
 
 void main() {
@@ -162,5 +166,78 @@ void main() {
     expect(d[1], DateTime(2026, 12, 4));
     expect(d.every((x) => x.weekday == DateTime.friday), isTrue);
     expect(d.length, 6); // 20 nov, 4 y 18 dic, 1, 15 y 29 ene
+  });
+
+  group('ajustes de día de pago', () {
+    test('quincena: sábado/domingo se paga el viernes anterior', () {
+      final d = occurrencesBetween(
+        series(RecurringType.fortnight, DateTime(2026, 11, 15), weekend: true),
+        DateTime(2026, 11, 1),
+        DateTime(2027, 2, 28),
+      );
+      expect(d, [
+        DateTime(2026, 11, 13), // dom 15 -> vie 13
+        DateTime(2026, 11, 30),
+        DateTime(2026, 12, 15),
+        DateTime(2026, 12, 31),
+        DateTime(2027, 1, 15),
+        DateTime(2027, 1, 29), // dom 31 -> vie 29
+        DateTime(2027, 2, 15),
+        DateTime(2027, 2, 26), // dom 28 -> vie 26
+      ]);
+    });
+
+    test('1 día antes y luego fin de semana (sáb 15 -> vie 14)', () {
+      final d = occurrencesBetween(
+        series(RecurringType.fortnight, DateTime(2027, 5, 1),
+            offset: 1, weekend: true),
+        DateTime(2027, 5, 1),
+        DateTime(2027, 5, 31),
+      );
+      // 15 may 2027 es sábado: -1 = viernes 14. 31 may (lun) -1 = dom 30 -> vie 28.
+      expect(d, [DateTime(2027, 5, 14), DateTime(2027, 5, 28)]);
+    });
+
+    test('quien cobra el día exacto también cobra el viernes', () {
+      final d = occurrencesBetween(
+        series(RecurringType.fortnight, DateTime(2027, 5, 1), weekend: true),
+        DateTime(2027, 5, 1),
+        DateTime(2027, 5, 20),
+      );
+      expect(d, [DateTime(2027, 5, 14)]);
+    });
+
+    test('permitir fin de semana: se paga el día exacto', () {
+      final d = occurrencesBetween(
+        series(RecurringType.fortnight, DateTime(2027, 5, 1)),
+        DateTime(2027, 5, 1),
+        DateTime(2027, 5, 20),
+      );
+      expect(d, [DateTime(2027, 5, 15)]);
+    });
+
+    test('cambio de año: el pago del sáb 1 ene 2028 cae el vie 31 dic 2027',
+        () {
+      final s = series(RecurringType.monthly, DateTime(2027, 1, 1),
+          weekend: true);
+      final y2027 = occurrencesBetween(
+          s, DateTime(2027, 1, 1), DateTime(2027, 12, 31));
+      final y2028 = occurrencesBetween(
+          s, DateTime(2028, 1, 1), DateTime(2028, 12, 31));
+      expect(y2027.last, DateTime(2027, 12, 31));
+      expect(y2028.contains(DateTime(2027, 12, 31)), isFalse);
+      expect(y2028.first.month, 2); // enero 2028 ya se pagó en 2027
+      // Ningún pago se pierde ni se duplica entre los dos años.
+      expect(y2027.length + y2028.length, 24);
+    });
+
+    test('diario/semanal no se ajustan aunque tengan la bandera', () {
+      final d = occurrencesBetween(
+        series(RecurringType.daily, DateTime(2027, 5, 15), weekend: true),
+        DateTime(2027, 5, 15),
+        DateTime(2027, 5, 16),
+      );
+      expect(d, [DateTime(2027, 5, 15), DateTime(2027, 5, 16)]);
+    });
   });
 }

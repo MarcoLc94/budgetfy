@@ -13,7 +13,11 @@ const _neutralBlue = Color(0xFF3D7BF4);
 class DayDetail extends StatefulWidget {
   final DateTime date;
   final bool initialShowIncome;
-  const DayDetail({super.key, required this.date, this.initialShowIncome = true});
+  const DayDetail({
+    super.key,
+    required this.date,
+    this.initialShowIncome = true,
+  });
 
   @override
   State<DayDetail> createState() => _DayDetailState();
@@ -35,39 +39,40 @@ class _DayDetailState extends State<DayDetail> {
     final s = context.read<SettingsProvider>().strings;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.cardBg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        title: Text(
-          s.deleteMovementsTitle,
-          style: TextStyle(color: AppColors.textPrimary, fontSize: 18),
-        ),
-        content: Text(
-          s.deleteMovementsBody(count),
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(
-              s.cancel,
-              style: TextStyle(color: AppColors.textSecondary),
+      builder:
+          (ctx) => AlertDialog(
+            backgroundColor: AppColors.cardBg,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
             ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              s.delete,
-              style: TextStyle(
-                color: AppColors.expenseRed,
-                fontWeight: FontWeight.bold,
+            title: Text(
+              s.deleteMovementsTitle,
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 18),
+            ),
+            content: Text(
+              s.deleteMovementsBody(count),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(
+                  s.cancel,
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
               ),
-            ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(
+                  s.delete,
+                  style: TextStyle(
+                    color: AppColors.expenseRed,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
     );
     return confirmed ?? false;
   }
@@ -81,7 +86,9 @@ class _DayDetailState extends State<DayDetail> {
   }
 
   Future<void> _deleteAll(
-      FinanceProvider finance, List<Transaction> txs) async {
+    FinanceProvider finance,
+    List<Transaction> txs,
+  ) async {
     final ids = txs.map((t) => t.id).whereType<int>().toList();
     if (ids.isEmpty) return;
     if (!await _confirmDelete(ids.length)) return;
@@ -96,12 +103,15 @@ class _DayDetailState extends State<DayDetail> {
     return Consumer<FinanceProvider>(
       builder: (context, finance, _) {
         final date = widget.date;
-        final allDayTxs = finance.transactions
-            .where((t) =>
-                t.date.year == date.year &&
-                t.date.month == date.month &&
-                t.date.day == date.day)
-            .toList();
+        final allDayTxs =
+            finance.transactions
+                .where(
+                  (t) =>
+                      t.date.year == date.year &&
+                      t.date.month == date.month &&
+                      t.date.day == date.day,
+                )
+                .toList();
 
         final income = allDayTxs
             .where((t) => t.isIncome)
@@ -119,69 +129,80 @@ class _DayDetailState extends State<DayDetail> {
 
         return Scaffold(
           backgroundColor: AppColors.darkBg,
-          appBar: _selectionMode
-              ? _buildSelectionAppBar(finance, filteredTxs)
-              : AppBar(
-                  backgroundColor: AppColors.darkBg,
-                  leading: IconButton(
-                    icon: Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      color: AppColors.textPrimary,
-                    ),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                  actions: [
-                    if (filteredTxs.isNotEmpty)
-                      IconButton(
-                        tooltip: s.deleteAllTooltip,
-                        icon: Icon(
-                          Icons.delete_sweep_outlined,
-                          color: AppColors.expenseRed,
-                        ),
-                        onPressed: () => _deleteAll(finance, filteredTxs),
+          appBar:
+              _selectionMode
+                  ? _buildSelectionAppBar(finance, filteredTxs)
+                  : AppBar(
+                    backgroundColor: AppColors.darkBg,
+                    leading: IconButton(
+                      icon: Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        color: AppColors.textPrimary,
                       ),
-                  ],
-                ),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                    actions: [
+                      if (filteredTxs.isNotEmpty)
+                        IconButton(
+                          tooltip: s.deleteAllTooltip,
+                          icon: Icon(
+                            Icons.delete_sweep_outlined,
+                            color: AppColors.expenseRed,
+                          ),
+                          onPressed: () => _deleteAll(finance, filteredTxs),
+                        ),
+                    ],
+                  ),
           body: Column(
             children: [
               _buildDaySummaryCard(
-                  settings, date, balance, income, expenses, savings),
+                settings,
+                date,
+                balance,
+                income,
+                expenses,
+                savings,
+              ),
               const SizedBox(height: 14),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: _buildToggle(),
               ),
               const SizedBox(height: 8),
-              Expanded(
-                child: _buildTransactionList(filteredTxs, finance),
-              ),
+              Expanded(child: _buildTransactionList(filteredTxs, finance)),
             ],
           ),
-          floatingActionButton: _selectionMode
-              ? null
-              : FloatingActionButton(
-                  onPressed: () => AddTransactionSheet.show(
-                    context,
-                    finance,
-                    initialDate: date,
-                    initialIsIncome: _showIncome,
+          floatingActionButton:
+              _selectionMode
+                  ? null
+                  : FloatingActionButton(
+                    onPressed:
+                        () => AddTransactionSheet.show(
+                          context,
+                          finance,
+                          initialDate: date,
+                          initialIsIncome: _showIncome,
+                        ),
+                    backgroundColor:
+                        _showIncome
+                            ? AppColors.incomeGreen
+                            : AppColors.expenseRed,
+                    foregroundColor:
+                        _showIncome ? AppColors.darkBg : Colors.white,
+                    child: const Icon(Icons.add),
                   ),
-                  backgroundColor: _showIncome
-                      ? AppColors.incomeGreen
-                      : AppColors.expenseRed,
-                  foregroundColor:
-                      _showIncome ? AppColors.darkBg : Colors.white,
-                  child: const Icon(Icons.add),
-                ),
         );
       },
     );
   }
 
   AppBar _buildSelectionAppBar(
-      FinanceProvider finance, List<Transaction> filteredTxs) {
+    FinanceProvider finance,
+    List<Transaction> filteredTxs,
+  ) {
     final s = context.read<SettingsProvider>().strings;
-    final allSelected = filteredTxs.isNotEmpty &&
+    final allSelected =
+        filteredTxs.isNotEmpty &&
         filteredTxs.every((t) => _selectedIds.contains(t.id));
 
     return AppBar(
@@ -206,14 +227,16 @@ class _DayDetailState extends State<DayDetail> {
             allSelected ? Icons.deselect : Icons.select_all,
             color: AppColors.textPrimary,
           ),
-          onPressed: () => setState(() {
-            if (allSelected) {
-              _selectedIds.clear();
-            } else {
-              _selectedIds
-                  .addAll(filteredTxs.map((t) => t.id).whereType<int>());
-            }
-          }),
+          onPressed:
+              () => setState(() {
+                if (allSelected) {
+                  _selectedIds.clear();
+                } else {
+                  _selectedIds.addAll(
+                    filteredTxs.map((t) => t.id).whereType<int>(),
+                  );
+                }
+              }),
         ),
         IconButton(
           tooltip: s.deleteSelected,
@@ -224,17 +247,24 @@ class _DayDetailState extends State<DayDetail> {
     );
   }
 
-  Widget _buildDaySummaryCard(SettingsProvider settings, DateTime date,
-      double balance, double income, double expenses, double savings) {
+  Widget _buildDaySummaryCard(
+    SettingsProvider settings,
+    DateTime date,
+    double balance,
+    double income,
+    double expenses,
+    double savings,
+  ) {
     final s = settings.strings;
     final isPositive = balance > 0;
     final isNeutral = balance == 0;
     final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
     final dayName = s.daysFull[date.weekday - 1];
 
-    final Color themeColor = isNeutral
-        ? _neutralBlue
-        : (isPositive ? AppColors.incomeGreen : AppColors.expenseRed);
+    final Color themeColor =
+        isNeutral
+            ? _neutralBlue
+            : (isPositive ? AppColors.incomeGreen : AppColors.expenseRed);
 
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -271,9 +301,10 @@ class _DayDetailState extends State<DayDetail> {
           Text(
             '${isPositive ? '+' : ''}${fmt.format(balance)}',
             style: TextStyle(
-              color: isPositive
-                  ? AppColors.mintGreen
-                  : (balance < 0 ? AppColors.expenseRed : Colors.white),
+              color:
+                  isPositive
+                      ? AppColors.mintGreen
+                      : (balance < 0 ? AppColors.expenseRed : Colors.white),
               fontSize: 32,
               fontWeight: FontWeight.bold,
             ),
@@ -328,28 +359,29 @@ class _DayDetailState extends State<DayDetail> {
             icon: Icons.arrow_upward_rounded,
             selected: _showIncome,
             color: AppColors.incomeGreen,
-            onTap: () => setState(() {
-              _showIncome = true;
-              _selectedIds.clear();
-            }),
+            onTap:
+                () => setState(() {
+                  _showIncome = true;
+                  _selectedIds.clear();
+                }),
           ),
           _DayToggleOption(
             label: s.expenseSingular,
             icon: Icons.arrow_downward_rounded,
             selected: !_showIncome,
             color: AppColors.expenseRed,
-            onTap: () => setState(() {
-              _showIncome = false;
-              _selectedIds.clear();
-            }),
+            onTap:
+                () => setState(() {
+                  _showIncome = false;
+                  _selectedIds.clear();
+                }),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildTransactionList(
-      List<Transaction> txs, FinanceProvider finance) {
+  Widget _buildTransactionList(List<Transaction> txs, FinanceProvider finance) {
     final s = context.watch<SettingsProvider>().strings;
     if (txs.isEmpty) {
       return Center(
@@ -366,8 +398,7 @@ class _DayDetailState extends State<DayDetail> {
             const SizedBox(height: 12),
             Text(
               s.noMovements,
-              style:
-                  TextStyle(color: AppColors.textSecondary, fontSize: 15),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 15),
             ),
             const SizedBox(height: 4),
             Text(
@@ -432,15 +463,17 @@ class _DaySummaryPill extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(label,
-                      style: const TextStyle(
-                          color: Colors.white54, fontSize: 11)),
+                  Text(
+                    label,
+                    style: const TextStyle(color: Colors.white54, fontSize: 11),
+                  ),
                   Text(
                     value,
                     style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600),
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
@@ -478,20 +511,22 @@ class _DayToggleOption extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
-            color: selected
-                ? color.withValues(alpha: 0.15)
-                : Colors.transparent,
+            color:
+                selected ? color.withValues(alpha: 0.15) : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
-            border: selected
-                ? Border.all(color: color.withValues(alpha: 0.4))
-                : null,
+            border:
+                selected
+                    ? Border.all(color: color.withValues(alpha: 0.4))
+                    : null,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon,
-                  color: selected ? color : AppColors.textSecondary,
-                  size: 18),
+              Icon(
+                icon,
+                color: selected ? color : AppColors.textSecondary,
+                size: 18,
+              ),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -555,9 +590,10 @@ class _DayTxTile extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onLongPress: onLongPress,
-          onTap: selectionMode
-              ? onSelectionToggle
-              : () => AddTransactionSheet.show(
+          onTap:
+              selectionMode
+                  ? onSelectionToggle
+                  : () => AddTransactionSheet.show(
                     context,
                     finance,
                     initialTransaction: transaction,
@@ -567,14 +603,16 @@ class _DayTxTile extends StatelessWidget {
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: selected
-                  ? AppColors.primaryPurple.withValues(alpha: 0.2)
-                  : color.withValues(alpha: 0.07),
+              color:
+                  selected
+                      ? AppColors.primaryPurple.withValues(alpha: 0.2)
+                      : color.withValues(alpha: 0.07),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: selected
-                    ? AppColors.primaryPurple
-                    : color.withValues(alpha: 0.18),
+                color:
+                    selected
+                        ? AppColors.primaryPurple
+                        : color.withValues(alpha: 0.18),
                 width: selected ? 1.5 : 1.0,
               ),
             ),
@@ -584,9 +622,10 @@ class _DayTxTile extends StatelessWidget {
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: selected
-                        ? AppColors.primaryPurple.withValues(alpha: 0.3)
-                        : color.withValues(alpha: 0.15),
+                    color:
+                        selected
+                            ? AppColors.primaryPurple.withValues(alpha: 0.3)
+                            : color.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(
@@ -660,9 +699,7 @@ class _DayTxTile extends StatelessWidget {
                           ? Icons.check_circle_rounded
                           : Icons.radio_button_unchecked)
                       : Icons.edit_outlined,
-                  color: selected
-                      ? AppColors.primaryPurple
-                      : AppColors.divider,
+                  color: selected ? AppColors.primaryPurple : AppColors.divider,
                   size: selectionMode ? 18 : 14,
                 ),
               ],

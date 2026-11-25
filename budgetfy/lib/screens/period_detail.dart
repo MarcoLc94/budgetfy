@@ -100,14 +100,15 @@ class _PeriodDetailState extends State<PeriodDetail> {
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
       initialDateRange: DateTimeRange(start: _start, end: _end),
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: Theme.of(context).colorScheme.copyWith(
-                primary: AppColors.primaryPurple,
-              ),
-        ),
-        child: child!,
-      ),
+      builder:
+          (context, child) => Theme(
+            data: Theme.of(context).copyWith(
+              colorScheme: Theme.of(
+                context,
+              ).colorScheme.copyWith(primary: AppColors.primaryPurple),
+            ),
+            child: child!,
+          ),
     );
     if (picked != null) _setRange(picked.start, picked.end);
   }
@@ -118,8 +119,10 @@ class _PeriodDetailState extends State<PeriodDetail> {
     switch (p) {
       case _Preset.fortnight:
         if (today.day <= 15) {
-          _setRange(DateTime(today.year, today.month, 1),
-              DateTime(today.year, today.month, 15));
+          _setRange(
+            DateTime(today.year, today.month, 1),
+            DateTime(today.year, today.month, 15),
+          );
         } else {
           _setRange(DateTime(today.year, today.month, 16), lastDay);
         }
@@ -138,10 +141,12 @@ class _PeriodDetailState extends State<PeriodDetail> {
     final s = settings.strings;
     final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
 
-    final income =
-        _txs.where((t) => t.isIncome).fold(0.0, (a, t) => a + t.amount);
-    final expenses =
-        _txs.where((t) => !t.isIncome).fold(0.0, (a, t) => a + t.amount);
+    final income = _txs
+        .where((t) => t.isIncome)
+        .fold(0.0, (a, t) => a + t.amount);
+    final expenses = _txs
+        .where((t) => !t.isIncome)
+        .fold(0.0, (a, t) => a + t.amount);
     final toPay = _txs
         .where((t) => !t.isIncome && !t.isPaid)
         .fold(0.0, (a, t) => a + t.amount);
@@ -177,8 +182,10 @@ class _PeriodDetailState extends State<PeriodDetail> {
       appBar: AppBar(
         backgroundColor: AppColors.darkBg,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded,
-              color: AppColors.textPrimary),
+          icon: Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: AppColors.textPrimary,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -200,8 +207,17 @@ class _PeriodDetailState extends State<PeriodDetail> {
             onPreset: _applyPreset,
           ),
           const SizedBox(height: 12),
-          _buildSummary(s, fmt, income, expenses, diff, lowest, lowestDay,
-              toPay, toCollect),
+          _buildSummary(
+            s,
+            fmt,
+            income,
+            expenses,
+            diff,
+            lowest,
+            lowestDay,
+            toPay,
+            toCollect,
+          ),
           const SizedBox(height: 8),
           _CarryToggle(
             value: _carry,
@@ -226,23 +242,24 @@ class _PeriodDetailState extends State<PeriodDetail> {
                 day: d,
                 transactions: days[d]!,
                 running: running[d]!,
-                onTap: d.year == _finance.year
-                    ? () => Navigator.push(
+                onTap:
+                    d.year == _finance.year
+                        ? () => Navigator.push(
                           context,
-                          MaterialPageRoute(
-                              builder: (_) => DayDetail(date: d)),
+                          MaterialPageRoute(builder: (_) => DayDetail(date: d)),
                         )
-                    : null,
+                        : null,
               ),
             ),
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () => AddTransactionSheet.show(
-          context,
-          _finance,
-          initialDate: _start,
-        ),
+        onPressed:
+            () => AddTransactionSheet.show(
+              context,
+              _finance,
+              initialDate: _start,
+            ),
         backgroundColor: AppColors.primaryPurple,
         child: const Icon(Icons.add, color: Colors.white),
       ),
@@ -262,12 +279,14 @@ class _PeriodDetailState extends State<PeriodDetail> {
   ) {
     final isPositive = diff > 0;
     final isNegative = diff < 0;
-    final color = isNegative
-        ? AppColors.expenseRed
-        : (isPositive ? AppColors.mintGreen : Colors.white);
-    final verdict = isNegative
-        ? s.youWillOwe(fmt.format(-diff))
-        : (isPositive ? s.youWillHave(fmt.format(diff)) : s.evenBalance);
+    final color =
+        isNegative
+            ? AppColors.expenseRed
+            : (isPositive ? AppColors.mintGreen : Colors.white);
+    final verdict =
+        isNegative
+            ? s.youWillOwe(fmt.format(-diff))
+            : (isPositive ? s.youWillHave(fmt.format(diff)) : s.evenBalance);
     final days = _end.difference(_start).inDays + 1;
 
     return Container(
@@ -317,8 +336,11 @@ class _PeriodDetailState extends State<PeriodDetail> {
             const SizedBox(height: 6),
             Row(
               children: [
-                Icon(Icons.trending_down_rounded,
-                    color: AppColors.expenseRed, size: 14),
+                Icon(
+                  Icons.trending_down_rounded,
+                  color: AppColors.expenseRed,
+                  size: 14,
+                ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
@@ -354,8 +376,11 @@ class _PeriodDetailState extends State<PeriodDetail> {
             const SizedBox(height: 10),
             Row(
               children: [
-                const Icon(Icons.schedule_rounded,
-                    color: Color(0xFFFFB347), size: 14),
+                const Icon(
+                  Icons.schedule_rounded,
+                  color: Color(0xFFFFB347),
+                  size: 14,
+                ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
@@ -419,12 +444,14 @@ class _RangeSelector extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             onTap: onTap,
             child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: Row(
                 children: [
-                  Icon(Icons.date_range_rounded,
-                      color: AppColors.lightPurple, size: 20),
+                  Icon(
+                    Icons.date_range_rounded,
+                    color: AppColors.lightPurple,
+                    size: 20,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -448,8 +475,11 @@ class _RangeSelector extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Icon(Icons.edit_calendar_outlined,
-                      color: AppColors.textSecondary, size: 18),
+                  Icon(
+                    Icons.edit_calendar_outlined,
+                    color: AppColors.textSecondary,
+                    size: 18,
+                  ),
                 ],
               ),
             ),
@@ -461,15 +491,21 @@ class _RangeSelector extends StatelessWidget {
           child: Row(
             children: [
               _PresetChip(
-                  label: s.thisFortnight,
-                  onTap: () => onPreset(_Preset.fortnight)),
+                label: s.thisFortnight,
+                onTap: () => onPreset(_Preset.fortnight),
+              ),
               _PresetChip(
-                  label: s.untilMonthEnd,
-                  onTap: () => onPreset(_Preset.monthEnd)),
+                label: s.untilMonthEnd,
+                onTap: () => onPreset(_Preset.monthEnd),
+              ),
               _PresetChip(
-                  label: s.next15Days, onTap: () => onPreset(_Preset.next15)),
+                label: s.next15Days,
+                onTap: () => onPreset(_Preset.next15),
+              ),
               _PresetChip(
-                  label: s.next30Days, onTap: () => onPreset(_Preset.next30)),
+                label: s.next30Days,
+                onTap: () => onPreset(_Preset.next30),
+              ),
             ],
           ),
         ),
@@ -576,15 +612,17 @@ class _Pill extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(label,
-                      style:
-                          const TextStyle(color: Colors.white54, fontSize: 11)),
+                  Text(
+                    label,
+                    style: const TextStyle(color: Colors.white54, fontSize: 11),
+                  ),
                   Text(
                     value,
                     style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600),
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
@@ -617,7 +655,9 @@ class _PeriodDayTile extends StatelessWidget {
     final s = context.watch<SettingsProvider>().strings;
     final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
     final net = transactions.fold(
-        0.0, (a, t) => a + (t.isIncome ? t.amount : -t.amount));
+      0.0,
+      (a, t) => a + (t.isIncome ? t.amount : -t.amount),
+    );
     final netColor = net >= 0 ? AppColors.incomeGreen : AppColors.expenseRed;
     final runColor =
         running >= 0 ? AppColors.textPrimary : AppColors.expenseRed;
@@ -668,9 +708,10 @@ class _PeriodDayTile extends StatelessWidget {
                               ? Icons.arrow_upward_rounded
                               : Icons.arrow_downward_rounded,
                           size: 14,
-                          color: t.isIncome
-                              ? AppColors.incomeGreen
-                              : AppColors.expenseRed,
+                          color:
+                              t.isIncome
+                                  ? AppColors.incomeGreen
+                                  : AppColors.expenseRed,
                         ),
                         const SizedBox(width: 6),
                         Expanded(
@@ -688,9 +729,10 @@ class _PeriodDayTile extends StatelessWidget {
                         Text(
                           '${t.isIncome ? '+' : '-'}${fmt.format(t.amount)}',
                           style: TextStyle(
-                            color: t.isIncome
-                                ? AppColors.incomeGreen
-                                : AppColors.expenseRed,
+                            color:
+                                t.isIncome
+                                    ? AppColors.incomeGreen
+                                    : AppColors.expenseRed,
                             fontSize: 13,
                           ),
                         ),

@@ -2,16 +2,56 @@ import 'dart:math' as math;
 import '../models/recurring_series.dart';
 import '../models/transaction.dart';
 
-/// Fechas (a medianoche local) en que ocurre [s] entre [from] y [to],
-/// ambos días incluidos, respetando su inicio y su fin opcional.
+/// Frecuencias en las que se puede ajustar el día de pago (sueldos).
+bool supportsPayAdjust(RecurringType t) =>
+    t == RecurringType.fortnight ||
+    t == RecurringType.biweekly ||
+    t == RecurringType.monthly;
+
+/// Fechas reales de pago (a medianoche local) de [s] entre [from] y [to],
+/// ambos días incluidos.
 ///
-/// La aritmética de días se hace en UTC para que los cambios de horario no
-/// desfasen las repeticiones diarias/semanales.
+/// Primero se calcula la fecha "nominal" (p. ej. el 15) y luego se ajusta:
+/// se restan [RecurringSeries.payOffsetDays] y, si
+/// [RecurringSeries.adjustWeekend], un sábado/domingo pasa al viernes
+/// anterior. El ajuste solo mueve hacia atrás, así que se buscan nominales
+/// hasta unos días después de [to] y se filtra por la fecha ya ajustada:
+/// cada pago cae en exactamente un año (sin duplicados ni huecos).
 List<DateTime> occurrencesBetween(
   RecurringSeries s,
   DateTime from,
   DateTime to,
 ) {
+  final adjust =
+      supportsPayAdjust(s.type) && (s.payOffsetDays > 0 || s.adjustWeekend);
+  if (!adjust) return _nominalBetween(s, from, to);
+
+  final maxShift = s.payOffsetDays + (s.adjustWeekend ? 2 : 0);
+  final lo = DateTime(from.year, from.month, from.day);
+  final hi = DateTime(to.year, to.month, to.day);
+  final out = <DateTime>[];
+  for (final n in _nominalBetween(
+    s,
+    from,
+    DateTime(to.year, to.month, to.day + maxShift),
+  )) {
+    var d = DateTime(n.year, n.month, n.day - s.payOffsetDays);
+    if (s.adjustWeekend) {
+      if (d.weekday == DateTime.saturday) {
+        d = DateTime(d.year, d.month, d.day - 1);
+      } else if (d.weekday == DateTime.sunday) {
+        d = DateTime(d.year, d.month, d.day - 2);
+      }
+    }
+    if (!d.isBefore(lo) && !d.isAfter(hi)) out.add(d);
+  }
+  return out;
+}
+
+/// Fechas nominales (sin ajustes de pago) de [s] entre [from] y [to].
+/// La aritmética de días se hace en UTC para que los cambios de horario no
+/// desfasen las repeticiones diarias/semanales.
+List<DateTime> _nominalBetween(RecurringSeries s, DateTime from, DateTime to) {
   DateTime utcDay(DateTime d) => DateTime.utc(d.year, d.month, d.day);
 
   final start = utcDay(s.startDate);

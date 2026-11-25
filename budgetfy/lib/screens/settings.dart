@@ -180,9 +180,10 @@ class _OptionChip extends StatelessWidget {
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(vertical: 11),
           decoration: BoxDecoration(
-            color: selected
-                ? AppColors.primaryPurple.withValues(alpha: 0.18)
-                : Colors.transparent,
+            color:
+                selected
+                    ? AppColors.primaryPurple.withValues(alpha: 0.18)
+                    : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: selected ? AppColors.primaryPurple : AppColors.divider,
@@ -195,18 +196,20 @@ class _OptionChip extends StatelessWidget {
                 Icon(
                   icon,
                   size: 16,
-                  color: selected
-                      ? AppColors.lightPurple
-                      : AppColors.textSecondary,
+                  color:
+                      selected
+                          ? AppColors.lightPurple
+                          : AppColors.textSecondary,
                 ),
                 const SizedBox(width: 6),
               ],
               Text(
                 label,
                 style: TextStyle(
-                  color: selected
-                      ? AppColors.lightPurple
-                      : AppColors.textSecondary,
+                  color:
+                      selected
+                          ? AppColors.lightPurple
+                          : AppColors.textSecondary,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   fontSize: 13,
                 ),
@@ -249,7 +252,8 @@ class _BackupSectionState extends State<_BackupSection> {
       final data = await DatabaseService.exportAll();
       final now = DateTime.now();
       String two(int n) => n.toString().padLeft(2, '0');
-      final name = 'budgetfy-respaldo-${now.year}${two(now.month)}'
+      final name =
+          'budgetfy-respaldo-${now.year}${two(now.month)}'
           '${two(now.day)}-${two(now.hour)}${two(now.minute)}.json';
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/$name');
@@ -287,27 +291,40 @@ class _BackupSectionState extends State<_BackupSection> {
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.cardBg,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(s.restoreTitle,
-            style: TextStyle(color: AppColors.textPrimary, fontSize: 18)),
-        content: Text(s.restoreBody,
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 14)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(s.cancel,
-                style: TextStyle(color: AppColors.textSecondary)),
+      builder:
+          (ctx) => AlertDialog(
+            backgroundColor: AppColors.cardBg,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Text(
+              s.restoreTitle,
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 18),
+            ),
+            content: Text(
+              s.restoreBody,
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(
+                  s.cancel,
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(
+                  s.restore,
+                  style: TextStyle(
+                    color: AppColors.expenseRed,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(s.restore,
-                style: TextStyle(
-                    color: AppColors.expenseRed, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
     );
     if (confirmed != true) return;
 
