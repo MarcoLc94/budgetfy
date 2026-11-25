@@ -335,6 +335,24 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
           return true;
         }
       }
+      // Movimiento único que se vuelve recurrente: nace una serie desde su
+      // fecha y este movimiento pasa a ser su primer pago.
+      if (!_isSeriesInstance && _isRecurring) {
+        final interval = int.tryParse(_intervalController.text) ?? 7;
+        final adjustable = supportsPayAdjust(_recurringType);
+        await widget.provider.convertToRecurring(
+          original,
+          edited.copyWith(
+            isRecurring: true,
+            recurringType: _recurringType,
+            recurringIntervalDays: interval > 0 ? interval : 1,
+          ),
+          until: _until,
+          payOffsetDays: adjustable ? _payOffset : 0,
+          adjustWeekend: adjustable && !_allowWeekendPay,
+        );
+        return true;
+      }
       await widget.provider.update(edited);
     } else {
       final interval = int.tryParse(_intervalController.text) ?? 7;
@@ -550,7 +568,9 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                       (v) => setState(() => _allowWeekendPay = v),
                 ),
             ],
-            if (!_isEditMode) ...[
+            // Al crear, o al editar un movimiento único (para volverlo
+            // recurrente). Los pagos de una serie usan las opciones de arriba.
+            if (!_isSeriesInstance) ...[
               const SizedBox(height: 12),
               _RecurringToggle(
                 value: _isRecurring,

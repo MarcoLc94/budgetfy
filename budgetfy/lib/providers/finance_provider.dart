@@ -226,6 +226,32 @@ class FinanceProvider extends ChangeNotifier {
     await _reload();
   }
 
+  /// Convierte un movimiento único en el primer pago de una serie nueva
+  /// (empieza en la fecha de [template]). Ese primer pago conserva el estado
+  /// pagado/pendiente que tenía el movimiento.
+  Future<void> convertToRecurring(
+    Transaction original,
+    Transaction template, {
+    DateTime? until,
+    int payOffsetDays = 0,
+    bool adjustWeekend = false,
+  }) async {
+    final id = DatabaseService.newRecurringGroupId();
+    final series = RecurringSeries.fromTemplate(
+      id,
+      template,
+      endDate: until,
+      payOffsetDays: payOffsetDays,
+      adjustWeekend: adjustWeekend,
+    );
+    if (original.id != null) {
+      await DatabaseService.deleteTransaction(original.id!);
+    }
+    await DatabaseService.createSeries(series);
+    await DatabaseService.setSeriesPaidOn(id, template.date, template.isPaid);
+    await _reload();
+  }
+
   /// Borra esta repetición y todas las siguientes; la serie termina antes.
   Future<void> deleteSeriesFrom(Transaction t) async {
     final id = t.recurringGroupId;

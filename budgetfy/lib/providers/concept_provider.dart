@@ -12,8 +12,8 @@ class ConceptProvider extends ChangeNotifier {
   /// Catálogo fijo, para pruebas de pantalla sin base de datos.
   @visibleForTesting
   ConceptProvider.withConcepts(List<Concept> concepts)
-      : _all = concepts,
-        _loaded = true;
+    : _all = concepts,
+      _loaded = true;
 
   bool get loaded => _loaded;
 

@@ -277,6 +277,26 @@ class DatabaseService {
     );
   }
 
+  /// Marca pagado/pendiente la repetición de [seriesId] en el día [date].
+  static Future<void> setSeriesPaidOn(
+    String seriesId,
+    DateTime date,
+    bool paid,
+  ) async {
+    final db = await _database;
+    final day = DateTime(date.year, date.month, date.day);
+    await db.update(
+      'transactions',
+      {'is_paid': paid ? 1 : 0},
+      where: 'recurring_group_id = ? AND date >= ? AND date < ?',
+      whereArgs: [
+        seriesId,
+        day.toIso8601String(),
+        DateTime(day.year, day.month, day.day + 1).toIso8601String(),
+      ],
+    );
+  }
+
   static Future<void> setPaid(int id, bool paid) async {
     final db = await _database;
     await db.update(

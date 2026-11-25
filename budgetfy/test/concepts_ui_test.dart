@@ -1,5 +1,6 @@
 import 'package:budgetfy/core/app_theme.dart';
 import 'package:budgetfy/models/concept.dart';
+import 'package:budgetfy/models/transaction.dart';
 import 'package:budgetfy/providers/concept_provider.dart';
 import 'package:budgetfy/providers/finance_provider.dart';
 import 'package:budgetfy/providers/settings_provider.dart';
@@ -91,6 +92,35 @@ void main() {
     await tester.tap(find.text('Ingresos'));
     await tester.pump();
     expect(find.text('Pensión'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('editar un movimiento único muestra la opción Recurrente',
+      (tester) async {
+    final t = Transaction(
+      id: 1,
+      description: 'Renta',
+      amount: 4000,
+      isIncome: false,
+      date: DateTime(2026, 11, 5),
+      category: 'Vivienda',
+    );
+    await pump(
+      tester,
+      Builder(
+        builder: (context) => Scaffold(
+          body: AddTransactionSheet(
+            provider: context.read<FinanceProvider>(),
+            initialTransaction: t,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Editar Transacción'), findsOneWidget);
+    expect(find.text('Recurrente'), findsOneWidget);
+    await tester.tap(find.text('Recurrente'));
+    await tester.pumpAndSettle();
+    expect(find.text('Quincenal'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

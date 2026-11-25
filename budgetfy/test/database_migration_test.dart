@@ -374,4 +374,39 @@ void main() {
       expect(all.any((c) => c.name == 'Vivienda'), isTrue);
     });
   });
+
+  test('editar: un movimiento único se vuelve recurrente', () async {
+    await DatabaseService.closeForTest();
+    await databaseFactory.deleteDatabase(dbPath);
+    final finance = FinanceProvider();
+    await finance.add(Transaction(
+      description: 'Renta',
+      amount: 4000,
+      isIncome: false,
+      date: DateTime(2026, 11, 5),
+      category: 'Vivienda',
+      isPaid: true,
+    ));
+    await finance.loadYear(2026);
+    final single = finance.transactions.single;
+    expect(single.isRecurring, isFalse);
+
+    await finance.convertToRecurring(
+      single,
+      single.copyWith(
+        isRecurring: true,
+        recurringType: RecurringType.monthly,
+      ),
+    );
+
+    final y2026 = (await DatabaseService.getByYear(2026))
+      ..sort((a, b) => a.date.compareTo(b.date));
+    expect(y2026.map((t) => t.date), [
+      DateTime(2026, 11, 5),
+      DateTime(2026, 12, 5),
+    ]); // el original ya no existe aparte: no hay duplicado el 5 de nov
+    expect(y2026.every((t) => t.isRecurring), isTrue);
+    expect(y2026.first.isPaid, isTrue); // conserva "pagado"
+    expect((await DatabaseService.getAllSeries()).length, 1);
+  });
 }
