@@ -251,6 +251,10 @@ class Strings {
         return isEn ? 'Daily' : 'Diario';
       case RecurringType.weekly:
         return isEn ? 'Weekly' : 'Semanal';
+      case RecurringType.biweekly:
+        return isEn ? 'Every 14 days' : 'Catorcenal';
+      case RecurringType.fortnight:
+        return isEn ? '15th & month end' : 'Quincenal (15 y fin de mes)';
       case RecurringType.monthly:
         return isEn ? 'Monthly' : 'Mensual';
       case RecurringType.custom:

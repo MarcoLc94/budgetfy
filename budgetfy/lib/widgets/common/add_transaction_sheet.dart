@@ -726,6 +726,10 @@ String _recurringLabel(BuildContext context, RecurringType type) {
       return s.isEn ? 'Daily' : 'Diario';
     case RecurringType.weekly:
       return s.weekly;
+    case RecurringType.biweekly:
+      return s.isEn ? 'Every 14 days' : 'Catorcenal';
+    case RecurringType.fortnight:
+      return s.isEn ? '15th & end' : 'Quincenal';
     case RecurringType.monthly:
       return s.monthly;
     case RecurringType.custom:
@@ -756,41 +760,37 @@ class _RecurringOptions extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 10),
-        Row(
+        // 6 frecuencias: se acomodan en 2 renglones si no caben.
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
           children: RecurringType.values.map((type) {
             final selected = selectedType == type;
-            return Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: GestureDetector(
-                  onTap: () => onTypeChanged(type),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(vertical: 9),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? AppColors.primaryPurple.withValues(alpha: 0.2)
-                          : AppColors.cardBg,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: selected
-                            ? AppColors.primaryPurple.withValues(alpha: 0.7)
-                            : AppColors.divider,
-                      ),
-                    ),
-                    child: Text(
-                      _recurringLabel(context, type),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: selected
-                            ? AppColors.lightPurple
-                            : AppColors.textSecondary,
-                        fontSize: 11,
-                        fontWeight: selected
-                            ? FontWeight.w700
-                            : FontWeight.normal,
-                      ),
-                    ),
+            return GestureDetector(
+              onTap: () => onTypeChanged(type),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? AppColors.primaryPurple.withValues(alpha: 0.2)
+                      : AppColors.cardBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: selected
+                        ? AppColors.primaryPurple.withValues(alpha: 0.7)
+                        : AppColors.divider,
+                  ),
+                ),
+                child: Text(
+                  _recurringLabel(context, type),
+                  style: TextStyle(
+                    color: selected
+                        ? AppColors.lightPurple
+                        : AppColors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
                   ),
                 ),
               ),

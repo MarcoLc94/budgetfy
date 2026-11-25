@@ -1,4 +1,6 @@
-enum RecurringType { daily, weekly, monthly, custom }
+/// `fortnight` = quincena: el día 15 y el último día de cada mes.
+/// `biweekly` = catorcena: cada 14 días desde la fecha de inicio.
+enum RecurringType { daily, weekly, biweekly, fortnight, monthly, custom }
 
 /// Nombre canónico de la categoría de ahorro: se guarda así en la BD sin
 /// importar el idioma de la interfaz.

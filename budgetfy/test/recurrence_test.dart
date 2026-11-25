@@ -112,4 +112,55 @@ void main() {
       expect(d, isEmpty);
     });
   });
+
+  group('quincenal (15 y fin de mes)', () {
+    test('desde el 30 de nov: 15 y último día real de cada mes', () {
+      final d = occurrencesBetween(
+        series(RecurringType.fortnight, DateTime(2026, 11, 30)),
+        DateTime(2026, 11, 1),
+        DateTime(2027, 3, 31),
+      );
+      expect(d, [
+        DateTime(2026, 11, 30),
+        DateTime(2026, 12, 15),
+        DateTime(2026, 12, 31),
+        DateTime(2027, 1, 15),
+        DateTime(2027, 1, 31),
+        DateTime(2027, 2, 15),
+        DateTime(2027, 2, 28),
+        DateTime(2027, 3, 15),
+        DateTime(2027, 3, 31),
+      ]);
+    });
+
+    test('febrero bisiesto cierra el 29', () {
+      final d = occurrencesBetween(
+        series(RecurringType.fortnight, DateTime(2028, 1, 1)),
+        DateTime(2028, 2, 1),
+        DateTime(2028, 2, 29),
+      );
+      expect(d, [DateTime(2028, 2, 15), DateTime(2028, 2, 29)]);
+    });
+
+    test('si empieza a media quincena, la primera es la siguiente', () {
+      final d = occurrencesBetween(
+        series(RecurringType.fortnight, DateTime(2026, 12, 20)),
+        DateTime(2026, 12, 1),
+        DateTime(2027, 1, 20),
+      );
+      expect(d, [DateTime(2026, 12, 31), DateTime(2027, 1, 15)]);
+    });
+  });
+
+  test('catorcenal: cada 14 días, mismo día de la semana', () {
+    final d = occurrencesBetween(
+      series(RecurringType.biweekly, DateTime(2026, 11, 20)), // viernes
+      DateTime(2026, 11, 1),
+      DateTime(2027, 1, 31),
+    );
+    expect(d.first, DateTime(2026, 11, 20));
+    expect(d[1], DateTime(2026, 12, 4));
+    expect(d.every((x) => x.weekday == DateTime.friday), isTrue);
+    expect(d.length, 6); // 20 nov, 4 y 18 dic, 1, 15 y 29 ene
+  });
 }

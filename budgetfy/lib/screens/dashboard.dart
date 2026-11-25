@@ -44,8 +44,37 @@ class _DashboardState extends State<Dashboard> {
   /// (al tocar la píldora correspondiente de la card de balance).
   bool? _typeFilter;
 
-  void _toggleFilter(bool isIncome) =>
-      setState(() => _typeFilter = _typeFilter == isIncome ? null : isIncome);
+  // Evita que sincronizar la card mensual y la lista se llamen en bucle.
+  bool _syncing = false;
+
+  /// Desfase (en meses) del mes que muestra la card mensual respecto a hoy.
+  int _summaryMonthOffset(FinanceProvider finance) {
+    final now = DateTime.now();
+    return (finance.year - now.year) * 12 + (_summaryMonth - now.month);
+  }
+
+  void _toggleFilter(bool isIncome) {
+    final st = context.read<SettingsProvider>();
+    final finance = context.read<FinanceProvider>();
+    setState(() {
+      final turningOn = _typeFilter != isIncome;
+      _typeFilter = turningOn ? isIncome : null;
+      // En la vista de 12 meses la lista arranca en el mes de la card.
+      if (turningOn && _isMonthGrid(st)) _offset = _summaryMonthOffset(finance);
+    });
+  }
+
+  /// La card mensual cambió de mes: si la lista está abierta, moverla igual.
+  void _onSummaryPage(int i) {
+    setState(() => _summaryMonth = i + 1);
+    if (_syncing || _typeFilter == null) return;
+    _offset = _summaryMonthOffset(context.read<FinanceProvider>());
+    if (_pager?.hasClients ?? false) {
+      _syncing = true;
+      _pager!.jumpToPage(_kBasePage + _offset);
+      _syncing = false;
+    }
+  }
 
   @override
   void initState() {
@@ -75,7 +104,12 @@ class _DashboardState extends State<Dashboard> {
   /// periodo (vuelve al actual) o si se forzó con [_resetPager].
   PageController _ensurePager(SettingsProvider st) {
     final key = _configKey(st);
-    if (_pager != null && _pagerKey == key) return _pager!;
+    // Si el PageView se quitó de la pantalla (p. ej. al abrir la lista de
+    // ingresos en la vista mensual), al volver se reengancharía en su página
+    // inicial y no en la actual: se recrea en el periodo que se está viendo.
+    if (_pager != null && _pagerKey == key && _pager!.hasClients) {
+      return _pager!;
+    }
     if (_pagerKey != null && _pagerKey != key) _offset = 0;
     final old = _pager;
     _pagerKey = key;
@@ -117,6 +151,17 @@ class _DashboardState extends State<Dashboard> {
 
   void _onPageChanged(SettingsProvider st, int page) {
     setState(() => _offset = page - _kBasePage);
+    // Lista de ingresos/gastos en la vista de 12 meses: la card la sigue.
+    if (_syncing || !_isMonthGrid(st) || _typeFilter == null) return;
+    final p = _periodAt(st, _offset);
+    final finance = context.read<FinanceProvider>();
+    if (p.start.year != finance.year) finance.loadYear(p.start.year);
+    _summaryMonth = p.start.month;
+    if (_summaryController.hasClients) {
+      _syncing = true;
+      _summaryController.jumpToPage(p.start.month - 1);
+      _syncing = false;
+    }
   }
 
   void _setCalendar(
@@ -203,7 +248,17 @@ class _DashboardState extends State<Dashboard> {
         // El personalizado es un rango fijo: no se desliza a otros periodos.
         final fixed = settings.dashPeriod == PeriodType.custom;
         if (fixed) _offset = 0;
-        final pager = (monthGrid || fixed) ? null : _ensurePager(settings);
+        final filter = _typeFilter;
+        // Vista de 12 meses con la lista abierta: se desliza mes a mes.
+        final monthPager = monthGrid && filter != null;
+        if (monthPager &&
+            _periodAt(settings, _offset).start.year != finance.year) {
+          // Cambiaron el año con el selector: alinear la lista a la card.
+          _offset = _summaryMonthOffset(finance);
+          _resetPager();
+        }
+        final paged = (!monthGrid && !fixed) || monthPager;
+        final pager = paged ? _ensurePager(settings) : null;
         if (!monthGrid) _ensureCovered(settings);
         final period = _periodAt(settings, _offset);
         final today = DateTime.now();
@@ -229,26 +284,16 @@ class _DashboardState extends State<Dashboard> {
               SliverToBoxAdapter(
                 child: _buildViewRow(settings, finance, monthGrid, period),
               ),
-              if (_typeFilter != null)
+              if (filter != null && fixed)
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
                   sliver: SliverList(
                     delegate: SliverChildListDelegate(
-                      _typeListItems(
-                        settings,
-                        finance,
-                        monthGrid
-                            ? Period(
-                              DateTime(finance.year, _summaryMonth, 1),
-                              DateTime(finance.year, _summaryMonth + 1, 0),
-                            )
-                            : period,
-                        _typeFilter!,
-                      ),
+                      _typeListItems(settings, finance, period, filter),
                     ),
                   ),
                 )
-              else if (monthGrid)
+              else if (monthGrid && !monthPager)
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
                   sliver: _buildMonthGrid(finance),
@@ -295,6 +340,18 @@ class _DashboardState extends State<Dashboard> {
                     onPageChanged: (i) => _onPageChanged(settings, i),
                     itemBuilder: (context, i) {
                       final p = _periodAt(settings, i - _kBasePage);
+                      if (filter != null) {
+                        // Lista de ingresos/gastos, deslizable por periodo.
+                        return ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                          children: _typeListItems(
+                            settings,
+                            finance,
+                            p,
+                            filter,
+                          ),
+                        );
+                      }
                       final txs = finance.transactionsIn(p);
                       return settings.dashCalendar
                           ? _CalendarPage(period: p, transactions: txs)
@@ -638,7 +695,7 @@ class _DashboardState extends State<Dashboard> {
           child: PageView.builder(
             controller: _summaryController,
             itemCount: 12,
-            onPageChanged: (i) => setState(() => _summaryMonth = i + 1),
+            onPageChanged: _onSummaryPage,
             itemBuilder: (context, index) {
               final month = index + 1;
               final monthData = finance.getMonthData(month);

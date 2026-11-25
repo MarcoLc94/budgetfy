@@ -24,7 +24,24 @@ List<DateTime> occurrencesBetween(
   if (lo.isAfter(hi)) return const [];
 
   final out = <DateTime>[];
-  if (s.type == RecurringType.monthly) {
+  if (s.type == RecurringType.fortnight) {
+    // Quincena: día 15 y último día de cada mes (28/29/30/31 según el mes).
+    var y = lo.year;
+    var m = lo.month;
+    while (true) {
+      final mid = DateTime.utc(y, m, 15);
+      final last = DateTime.utc(y, m + 1, 0);
+      if (mid.isAfter(hi)) break;
+      if (!mid.isBefore(lo)) out.add(mid);
+      if (last.isAfter(hi)) break;
+      if (!last.isBefore(lo)) out.add(last);
+      m++;
+      if (m > 12) {
+        m = 1;
+        y++;
+      }
+    }
+  } else if (s.type == RecurringType.monthly) {
     var y = lo.year;
     var m = lo.month;
     while (true) {
@@ -42,6 +59,7 @@ List<DateTime> occurrencesBetween(
     final step = switch (s.type) {
       RecurringType.daily => 1,
       RecurringType.weekly => 7,
+      RecurringType.biweekly => 14,
       _ => math.max(1, s.intervalDays),
     };
     final offset = lo.difference(start).inDays;
