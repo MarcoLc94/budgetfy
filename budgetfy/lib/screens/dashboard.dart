@@ -7,6 +7,7 @@ import '../core/period_format.dart';
 import '../models/transaction.dart';
 import '../providers/finance_provider.dart';
 import '../providers/settings_provider.dart';
+import '../widgets/avatar/avatar_bust.dart';
 import '../widgets/common/add_transaction_sheet.dart';
 import '../widgets/common/modules_panel.dart';
 import '../widgets/common/paid_chip.dart';
@@ -269,7 +270,18 @@ class _DashboardState extends State<Dashboard> {
           backgroundColor: AppColors.darkBg,
           body: CustomScrollView(
             slivers: [
-              _buildAppBar(finance, settings, monthGrid),
+              _buildAppBar(
+                finance,
+                settings,
+                monthGrid,
+                // Periodo visible (en la vista de 12 meses, el mes de la card).
+                monthGrid
+                    ? Period(
+                      DateTime(finance.year, _summaryMonth, 1),
+                      DateTime(finance.year, _summaryMonth + 1, 0),
+                    )
+                    : period,
+              ),
               SliverToBoxAdapter(
                 child:
                     monthGrid
@@ -530,7 +542,9 @@ class _DashboardState extends State<Dashboard> {
     FinanceProvider finance,
     SettingsProvider settings,
     bool monthGrid,
+    Period visible,
   ) {
+    final s = settings.strings;
     return SliverAppBar(
       backgroundColor: AppColors.darkBg,
       pinned: true,
@@ -562,9 +576,39 @@ class _DashboardState extends State<Dashboard> {
             ),
           ),
           const SizedBox(width: 8),
-          _PeriodTypeButton(
-            settings: settings,
-            onSelected: (v) => _onPeriodMenu(settings, v),
+          // En teléfonos angostos los dos botones se reducen en vez de
+          // desbordar la barra.
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _PeriodTypeButton(
+                    settings: settings,
+                    onSelected: (v) => _onPeriodMenu(settings, v),
+                  ),
+                  const SizedBox(width: 8),
+                  _SummaryButton(
+                    label: s.summary,
+                    onTap:
+                        () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder:
+                                (_) => PeriodDetail(
+                                  initial: visible,
+                                  title:
+                                      '${s.summary} · '
+                                      '${periodRangeLabel(s, visible, settings.dashPeriod)}',
+                                ),
+                          ),
+                        ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
@@ -700,49 +744,61 @@ class _DashboardState extends State<Dashboard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: Text(
-                            '${s.balance} — ${s.monthsFull[month - 1]}',
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 13,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${s.balance} — ${s.monthsFull[month - 1]}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                '${isPositive ? '+' : ''}${fmt.format(monthBalance)}',
+                                style: TextStyle(
+                                  color:
+                                      isPositive
+                                          ? AppColors.mintGreen
+                                          : AppColors.expenseRed,
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.calendar_today_outlined,
+                                    color: Colors.white38,
+                                    size: 12,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '${s.annual}: ${isYearPositive ? '+' : ''}${fmt.format(yearBalance)} ${settings.currency}',
+                                    style: const TextStyle(
+                                      color: Colors.white38,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        _PeriodChip(label: s.period),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '${isPositive ? '+' : ''}${fmt.format(monthBalance)}',
-                      style: TextStyle(
-                        color:
-                            isPositive
-                                ? AppColors.mintGreen
-                                : AppColors.expenseRed,
-                        fontSize: 32,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.calendar_today_outlined,
-                          color: Colors.white38,
-                          size: 12,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${s.annual}: ${isYearPositive ? '+' : ''}${fmt.format(yearBalance)} ${settings.currency}',
-                          style: const TextStyle(
-                            color: Colors.white38,
-                            fontSize: 12,
-                          ),
-                        ),
+                        const SizedBox(width: 10),
+                        const AvatarBust(size: 60),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -1048,47 +1104,79 @@ class _PeriodSummaryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(
-                  '${s.balance} — ${periodRangeLabel(s, period, type)}',
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${s.balance} — ${periodRangeLabel(s, period, type)}',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${isPositive ? '+' : ''}${fmt.format(balance)}',
+                      style: TextStyle(
+                        color:
+                            isPositive
+                                ? AppColors.mintGreen
+                                : AppColors.expenseRed,
+                        fontSize: 32,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    // Wrap: "Por pagar" baja de renglón si no cabe junto al
+                    // tipo de periodo (el avatar ocupa la derecha).
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '${s.periodTypeLabel(type)} · ${s.periodDays(period.days)}',
+                          style: const TextStyle(
+                            color: Colors.white38,
+                            fontSize: 12,
+                          ),
+                        ),
+                        if (toPay > 0)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.schedule_rounded,
+                                color: _weekendAmber,
+                                size: 12,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '${s.toPay}: ${fmt.format(toPay)}',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 8),
-              _PeriodChip(label: s.period),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${isPositive ? '+' : ''}${fmt.format(balance)}',
-            style: TextStyle(
-              color: isPositive ? AppColors.mintGreen : AppColors.expenseRed,
-              fontSize: 32,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Text(
-                '${s.periodTypeLabel(type)} · ${s.periodDays(period.days)}',
-                style: const TextStyle(color: Colors.white38, fontSize: 12),
-              ),
-              if (toPay > 0) ...[
-                const Spacer(),
-                const Icon(
-                  Icons.schedule_rounded,
-                  color: _weekendAmber,
-                  size: 12,
-                ),
-                const SizedBox(width: 3),
-                Text(
-                  '${s.toPay}: ${fmt.format(toPay)}',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-              ],
+              const SizedBox(width: 10),
+              const AvatarBust(size: 60),
             ],
           ),
           const SizedBox(height: 14),
@@ -1716,40 +1804,40 @@ class _MonthDots extends StatelessWidget {
 
 // ─── Shared widgets ───────────────────────────────────────────────────────────
 
-/// Acceso al periodo personalizado desde la tarjeta de balance.
-class _PeriodChip extends StatelessWidget {
+/// Botón «Resumen» de la barra: abre el resumen (ingresos vs gastos,
+/// acumulado diario, punto más bajo) del periodo que se está viendo.
+class _SummaryButton extends StatelessWidget {
   final String label;
-  const _PeriodChip({required this.label});
+  final VoidCallback onTap;
+  const _SummaryButton({required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap:
-          () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const PeriodDetail()),
-          ),
+      onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: Colors.black26,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.white24),
+          color: AppColors.primaryPurple.withValues(alpha: 0.25),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: AppColors.primaryPurple.withValues(alpha: 0.6),
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.date_range_rounded,
-              color: Colors.white70,
+            Icon(
+              Icons.insights_rounded,
               size: 13,
+              color: AppColors.lightPurple,
             ),
             const SizedBox(width: 4),
             Text(
               label,
-              style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 11,
+              style: TextStyle(
+                color: AppColors.lightPurple,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
             ),

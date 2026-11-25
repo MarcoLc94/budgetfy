@@ -197,6 +197,29 @@ Materiales separados para: `Mat_EyeWhite`, `Mat_Teeth`, `Mat_FX` (sparkles/aura,
 transparente). Usar `alphaMode: MASK` en `Shirt_Torn` (agujeros) y `BLEND` solo
 en FX.
 
+## 8.5 Retrato para la card (cabeza y hombros)
+
+En la pantalla principal el avatar se muestra **dentro de un círculo de
+~60 px** en la esquina de la card de balance, encuadrado de **cabeza y
+hombros** (busto). Para eso:
+
+- Incluir una **cámara glTF** llamada **`Camera_Portrait`** (perspectiva,
+  FOV ~25–30°) que encuadre del pecho a la parte superior de la cabeza, con la
+  cara centrada y un poco arriba del centro, mirando al personaje de frente
+  (ligeramente de 3/4 está bien). La app usará esa cámara tal cual.
+- El encuadre debe funcionar con **todos los peinados** (incluido el largo) y
+  con gorros/gorras de la fase 2: dejar ~10 % de margen sobre la cabeza.
+- En el retrato la **expresión es lo que más se ve**: los morphs de cara
+  (§5) y el brillo/aura de los niveles +2/+3 deben notarse a ese tamaño.
+- Los idles (§7) se reproducen también en el retrato: el voltear a los lados
+  y la respiración deben verse bien en busto (que los hombros se muevan
+  sutilmente).
+- **Entregable extra:** 7 imágenes PNG **512×512 con fondo transparente**,
+  una por nivel (`portrait_n3.png` … `portrait_0.png` … `portrait_p3.png`),
+  renderizadas con `Camera_Portrait`, el atuendo base y la apariencia por
+  defecto. La app las usará como imagen de respaldo mientras carga el 3D o en
+  teléfonos de gama baja.
+
 ## 9. Accesorios (fase 2, archivos aparte)
 
 Cada accesorio es un **`.glb` independiente**:
@@ -215,7 +238,9 @@ Cada accesorio es un **`.glb` independiente**:
 
 ## 10. Entregables
 
-1. `avatar_base.glb`: todo lo de las secciones 3–8.
+1. `avatar_base.glb`: todo lo de las secciones 3–8.5 (incluye
+   `Camera_Portrait`).
+1. `portrait_n3.png` … `portrait_p3.png` (§8.5).
 2. Una **captura por nivel** (−3 … +3) y de cada variante de cabello y vello
    facial, para revisar.
 3. Lista de los nombres reales de nodos, materiales, morphs y clips
@@ -230,6 +255,7 @@ Cada accesorio es un **`.glb` independiente**:
 - [ ] Mira a +Z, origen en los pies, Y arriba.
 - [ ] Nombres exactos de mallas (§4), morphs (§5), clips (§7), materiales (§8).
 - [ ] Huesos `LeftEye`/`RightEye` presentes; sockets (§3) presentes.
+- [ ] Cámara `Camera_Portrait` encuadra cabeza y hombros (§8.5).
 - [ ] Idles en loop sin salto, en el lugar, sin parpadeo incluido.
 - [ ] Texturas personalizables en escala de grises.
 - [ ] Ropa en sus 3–4 estados con la misma silueta.

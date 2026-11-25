@@ -222,6 +222,7 @@ class Strings {
 
   // ── Custom period ──
   String get period => isEn ? 'Period' : 'Periodo';
+  String get summary => isEn ? 'Summary' : 'Resumen';
   String get customPeriod => isEn ? 'Custom period' : 'Periodo personalizado';
   String get changeDates => isEn ? 'Change dates' : 'Cambiar fechas';
   String get thisFortnight => isEn ? 'This fortnight' : 'Esta quincena';

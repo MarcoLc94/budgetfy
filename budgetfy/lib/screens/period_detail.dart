@@ -16,7 +16,15 @@ import 'day_detail.dart';
 /// siguiente quincena), con saldo acumulado día a día para ver cuánto dinero
 /// quedará o faltará y en qué momento se llega al punto más bajo.
 class PeriodDetail extends StatefulWidget {
-  const PeriodDetail({super.key});
+  /// Periodo a mostrar (p. ej. el que se ve en el dashboard). Si es null se
+  /// usa el rango personalizado guardado. Con [initial], cambiar las fechas
+  /// aquí no modifica el personalizado del dashboard.
+  final Period? initial;
+
+  /// Título de la pantalla (por defecto «Periodo personalizado»).
+  final String? title;
+
+  const PeriodDetail({super.key, this.initial, this.title});
 
   @override
   State<PeriodDetail> createState() => _PeriodDetailState();
@@ -53,7 +61,7 @@ class _PeriodDetailState extends State<PeriodDetail> {
 
   Future<void> _restoreAndLoad() async {
     final settings = context.read<SettingsProvider>();
-    final saved = settings.customRange;
+    final saved = widget.initial ?? settings.customRange;
     if (saved != null) {
       _start = saved.start;
       _end = saved.end;
@@ -65,7 +73,9 @@ class _PeriodDetailState extends State<PeriodDetail> {
   /// El rango se comparte con el periodo "Personalizado" del dashboard.
   Future<void> _persist() async {
     final settings = context.read<SettingsProvider>();
-    await settings.setCustomRange(Period(_start, _end));
+    if (widget.initial == null) {
+      await settings.setCustomRange(Period(_start, _end));
+    }
     await settings.setPeriodCarry(_carry);
   }
 
@@ -189,7 +199,9 @@ class _PeriodDetailState extends State<PeriodDetail> {
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
-          s.customPeriod,
+          widget.title ?? s.customPeriod,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: AppColors.textPrimary,
             fontWeight: FontWeight.bold,
