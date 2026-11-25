@@ -8,13 +8,11 @@ import '../models/transaction.dart';
 import '../providers/finance_provider.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/common/add_transaction_sheet.dart';
+import '../widgets/common/modules_panel.dart';
 import '../widgets/common/paid_chip.dart';
 import 'day_detail.dart';
 import 'month_detail.dart';
 import 'period_detail.dart';
-import 'profile.dart';
-import 'recurring_list.dart';
-import 'settings.dart';
 
 const _neutralBlue = Color(0xFF3D7BF4);
 const _weekendAmber = Color(0xFFFFB347);
@@ -535,13 +533,9 @@ class _DashboardState extends State<Dashboard> {
       pinned: true,
       title: Row(
         children: [
-          // Profile avatar
+          // Avatar: abre el panel de módulos.
           GestureDetector(
-            onTap:
-                () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ProfileScreen()),
-                ),
+            onTap: () => showModulesPanel(context),
             child: Container(
               width: 34,
               height: 34,
@@ -568,24 +562,6 @@ class _DashboardState extends State<Dashboard> {
           _PeriodTypeButton(
             settings: settings,
             onSelected: (v) => _onPeriodMenu(settings, v),
-          ),
-          const SizedBox(width: 8),
-          _CircleBtn(
-            icon: Icons.repeat_rounded,
-            onTap:
-                () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const RecurringList()),
-                ),
-          ),
-          const SizedBox(width: 6),
-          _CircleBtn(
-            icon: Icons.settings_outlined,
-            onTap:
-                () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                ),
           ),
         ],
       ),
@@ -1777,28 +1753,6 @@ class _YearSelector extends StatelessWidget {
           onTap: () => finance.loadYear(finance.year + 1),
         ),
       ],
-    );
-  }
-}
-
-class _CircleBtn extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback onTap;
-  const _CircleBtn({required this.icon, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          color: AppColors.cardBg,
-          borderRadius: BorderRadius.circular(15),
-        ),
-        child: Icon(icon, color: AppColors.textSecondary, size: 16),
-      ),
     );
   }
 }

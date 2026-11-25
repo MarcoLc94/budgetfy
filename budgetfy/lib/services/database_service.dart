@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart' hide Transaction;
+import '../models/concept.dart';
 import '../models/recurring_series.dart';
 import '../models/transaction.dart';
 import 'recurrence.dart';
@@ -65,15 +66,28 @@ class DatabaseService {
     )
   ''';
 
+  static const _createCategories = '''
+    CREATE TABLE categories(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      is_income INTEGER NOT NULL,
+      is_system INTEGER NOT NULL DEFAULT 0,
+      hidden INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(name, is_income)
+    )
+  ''';
+
   static Future<Database> _init() async {
     final dbPath = join(await getDatabasesPath(), 'budgetfy.db');
     return openDatabase(
       dbPath,
-      version: 6,
+      version: 7,
       onCreate: (db, _) async {
         await db.execute(_createTransactions);
         await db.execute(_createSeries);
         await db.execute(_createGenerated);
+        await db.execute(_createCategories);
+        await _seedCategories(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -100,6 +114,10 @@ class DatabaseService {
         }
         if (oldVersion < 6) {
           await _migrateToV6(db, createdInV5: oldVersion < 5);
+        }
+        if (oldVersion < 7) {
+          await db.execute(_createCategories);
+          await _seedCategories(db);
         }
       },
     );
@@ -202,6 +220,38 @@ class DatabaseService {
     await db.execute(
       'ALTER TABLE recurring_series ADD COLUMN adjust_weekend INTEGER NOT NULL DEFAULT 0',
     );
+  }
+
+  /// Conceptos predeterminados + los que ya usan los movimientos y series
+  /// (p. ej. "General" o categorías de versiones anteriores).
+  static Future<void> _seedCategories(DatabaseExecutor db) async {
+    final batch = db.batch();
+    for (final n in kDefaultIncomeCategories) {
+      batch.insert(
+        'categories',
+        Concept(name: n, isIncome: true, isSystem: true).toMap(),
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    }
+    for (final n in kDefaultExpenseCategories) {
+      batch.insert(
+        'categories',
+        Concept(name: n, isIncome: false, isSystem: true).toMap(),
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    }
+    await batch.commit(noResult: true);
+    await _deriveCategoriesFromData(db);
+  }
+
+  static Future<void> _deriveCategoriesFromData(DatabaseExecutor db) async {
+    for (final table in ['transactions', 'recurring_series']) {
+      await db.execute('''
+        INSERT OR IGNORE INTO categories(name, is_income, is_system, hidden)
+        SELECT DISTINCT category, is_income, 0, 0 FROM $table
+        WHERE category IS NOT NULL AND category != ''
+      ''');
+    }
   }
 
   static String newRecurringGroupId({int suffix = 0}) =>
@@ -478,6 +528,93 @@ class DatabaseService {
     );
   }
 
+  // ─── Categories ────────────────────────────────────────────────────────────
+
+  static Future<List<Concept>> getCategories() async {
+    final db = await _database;
+    final rows = await db.query(
+      'categories',
+      orderBy: 'is_system DESC, name COLLATE NOCASE ASC',
+    );
+    return rows.map(Concept.fromMap).toList();
+  }
+
+  /// Crea un concepto; si ya existía (aunque estuviera oculto) lo reactiva.
+  static Future<Concept> addCategory(String name, bool isIncome) async {
+    final db = await _database;
+    final clean = name.trim();
+    final existing = await db.query(
+      'categories',
+      where: 'name = ? COLLATE NOCASE AND is_income = ?',
+      whereArgs: [clean, isIncome ? 1 : 0],
+    );
+    if (existing.isNotEmpty) {
+      final c = Concept.fromMap(existing.first);
+      if (c.hidden) {
+        await db.update(
+          'categories',
+          {'hidden': 0},
+          where: 'id = ?',
+          whereArgs: [c.id],
+        );
+      }
+      return Concept(
+        id: c.id,
+        name: c.name,
+        isIncome: c.isIncome,
+        isSystem: c.isSystem,
+      );
+    }
+    final id = await db.insert(
+      'categories',
+      Concept(name: clean, isIncome: isIncome).toMap(),
+    );
+    return Concept(id: id, name: clean, isIncome: isIncome);
+  }
+
+  /// Renombra un concepto y todos los movimientos/series que lo usan.
+  static Future<void> renameCategory(Concept c, String newName) async {
+    final db = await _database;
+    final clean = newName.trim();
+    final income = c.isIncome ? 1 : 0;
+    await db.transaction((txn) async {
+      await txn.update(
+        'categories',
+        {'name': clean},
+        where: 'id = ?',
+        whereArgs: [c.id],
+      );
+      for (final table in ['transactions', 'recurring_series']) {
+        await txn.update(
+          table,
+          {'category': clean},
+          where: 'category = ? AND is_income = ?',
+          whereArgs: [c.name, income],
+        );
+      }
+    });
+  }
+
+  static Future<void> setCategoryHidden(Concept c, bool hidden) async {
+    final db = await _database;
+    await db.update(
+      'categories',
+      {'hidden': hidden ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [c.id],
+    );
+  }
+
+  /// Cuántos movimientos usan el concepto.
+  static Future<int> categoryUsage(Concept c) async {
+    final db = await _database;
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS n FROM transactions WHERE category = ? AND is_income = ?',
+      [c.name, c.isIncome ? 1 : 0],
+    );
+    return (rows.first['n'] as int?) ?? 0;
+  }
+
   // ─── Backup ────────────────────────────────────────────────────────────────
 
   /// Todo el contenido de la BD en un mapa serializable a JSON.
@@ -490,6 +627,7 @@ class DatabaseService {
       'transactions': await db.query('transactions'),
       'recurring_series': await db.query('recurring_series'),
       'recurring_generated': await db.query('recurring_generated'),
+      'categories': await db.query('categories'),
     };
   }
 
@@ -513,6 +651,7 @@ class DatabaseService {
     final txs = rows('transactions');
     final series = rows('recurring_series');
     final generated = rows('recurring_generated');
+    final categories = rows('categories');
     // Validación: que cada fila se pueda leer con los modelos actuales.
     for (final t in txs) {
       Transaction.fromMap(t);
@@ -526,6 +665,7 @@ class DatabaseService {
       await txn.delete('transactions');
       await txn.delete('recurring_series');
       await txn.delete('recurring_generated');
+      await txn.delete('categories');
       final batch = txn.batch();
       for (final t in txs) {
         batch.insert('transactions', t);
@@ -540,7 +680,20 @@ class DatabaseService {
           conflictAlgorithm: ConflictAlgorithm.ignore,
         );
       }
+      for (final c in categories) {
+        batch.insert(
+          'categories',
+          c,
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
       await batch.commit(noResult: true);
+      // Respaldos anteriores no traen conceptos: predeterminados + los usados.
+      if (categories.isEmpty) {
+        await _seedCategories(txn);
+      } else {
+        await _deriveCategoriesFromData(txn);
+      }
     });
     return txs.length;
   }

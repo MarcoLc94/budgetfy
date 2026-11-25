@@ -1,3 +1,4 @@
+import 'package:budgetfy/models/concept.dart';
 import 'package:budgetfy/models/recurring_series.dart';
 import 'package:budgetfy/models/transaction.dart';
 import 'package:budgetfy/providers/finance_provider.dart';
@@ -285,5 +286,92 @@ void main() {
         .toList()
       ..sort();
     expect(jan, [15, 29]); // 31 ene 2027 es domingo -> viernes 29
+  });
+
+  group('conceptos', () {
+    test('migración: predeterminados + los que ya se usan (General)', () async {
+      // seedV4 crea movimientos con "Vivienda", "Comida", "Servicios".
+      await DatabaseService.getByYear(2020); // abre y migra a v7
+      final all = await DatabaseService.getCategories();
+      bool has(String n, bool inc) =>
+          all.any((c) => c.name == n && c.isIncome == inc);
+      expect(has('Préstamo', true), isTrue);
+      expect(has('Pensión', true), isTrue);
+      expect(has('Ahorro', false), isTrue);
+      expect(has('Vivienda', false), isTrue);
+    });
+
+    test('migración rescata conceptos usados que no son predeterminados',
+        () async {
+      await DatabaseService.closeForTest();
+      await databaseFactory.deleteDatabase(dbPath);
+      final db = await databaseFactory.openDatabase(dbPath,
+          options: OpenDatabaseOptions(
+            version: 4,
+            onCreate: (db, _) => db.execute(_v4Schema),
+          ));
+      await db.insert('transactions', {
+        'description': 'x', 'amount': 1.0, 'is_income': 0,
+        'date': DateTime(2020, 1, 1).toIso8601String(), 'category': 'General',
+      });
+      await db.insert('transactions', {
+        'description': 'y', 'amount': 1.0, 'is_income': 1,
+        'date': DateTime(2020, 1, 2).toIso8601String(), 'category': 'Aguinaldo',
+      });
+      await db.close();
+      final all = await DatabaseService.getCategories();
+      expect(all.any((c) => c.name == 'General' && !c.isIncome && !c.isSystem),
+          isTrue);
+      expect(all.any((c) => c.name == 'Aguinaldo' && c.isIncome), isTrue);
+    });
+
+    test('crear, evitar duplicados y reactivar ocultos', () async {
+      final a = await DatabaseService.addCategory('Gimnasio', false);
+      final b = await DatabaseService.addCategory('gimnasio ', false);
+      expect(b.id, a.id); // mismo concepto (sin importar mayúsculas)
+      await DatabaseService.setCategoryHidden(a, true);
+      final c = await DatabaseService.addCategory('Gimnasio', false);
+      expect(c.id, a.id);
+      final g = (await DatabaseService.getCategories())
+          .singleWhere((x) => x.name == 'Gimnasio');
+      expect(g.hidden, isFalse);
+      // El mismo nombre como ingreso es otro concepto.
+      final inc = await DatabaseService.addCategory('Gimnasio', true);
+      expect(inc.id, isNot(a.id));
+    });
+
+    test('renombrar actualiza movimientos y series que lo usan', () async {
+      final c = await DatabaseService.addCategory('Gym', false);
+      await DatabaseService.insertTransaction(Transaction(
+        description: 'Mensualidad', amount: 500, isIncome: false,
+        date: DateTime(2020, 4, 1), category: 'Gym',
+      ));
+      await DatabaseService.createSeries(RecurringSeries(
+        id: 'rg_gym', description: 'Gym', amount: 500, isIncome: false,
+        category: 'Gym', type: RecurringType.monthly, intervalDays: 7,
+        startDate: DateTime(2021, 1, 1),
+      ));
+      await DatabaseService.renameCategory(c, 'Gimnasio');
+      final y2020 = await DatabaseService.getByYear(2020);
+      expect(y2020.any((t) => t.category == 'Gym'), isFalse);
+      expect(y2020.any((t) => t.category == 'Gimnasio'), isTrue);
+      expect((await DatabaseService.getByYear(2021))
+          .every((t) => t.category == 'Gimnasio'), isTrue);
+      final s = (await DatabaseService.getAllSeries())
+          .singleWhere((x) => x.id == 'rg_gym');
+      expect(s.category, 'Gimnasio');
+      expect(await DatabaseService.categoryUsage(
+          Concept(id: c.id, name: 'Gimnasio', isIncome: false)), 13);
+    });
+
+    test('restaurar un respaldo viejo (sin conceptos) los regenera', () async {
+      await DatabaseService.addCategory('Gimnasio', false);
+      final backup = await DatabaseService.exportAll()
+        ..remove('categories');
+      await DatabaseService.importAll(backup);
+      final all = await DatabaseService.getCategories();
+      expect(all.any((c) => c.name == 'Pensión'), isTrue);
+      expect(all.any((c) => c.name == 'Vivienda'), isTrue);
+    });
   });
 }

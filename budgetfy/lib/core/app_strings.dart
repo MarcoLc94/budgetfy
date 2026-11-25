@@ -96,6 +96,14 @@ const _categoryLabelsEn = {
   'Educación': 'Education',
   'Servicios': 'Utilities',
   'General': 'General',
+  'Préstamo': 'Loan',
+  'Pensión': 'Pension',
+  'Venta': 'Sale',
+  'Reembolso': 'Refund',
+  'Regalo': 'Gift',
+  'Pago de deuda': 'Debt payment',
+  'Tarjeta de crédito': 'Credit card',
+  'Mascotas': 'Pets',
 };
 
 class Strings {
@@ -295,6 +303,47 @@ class Strings {
           : 'Si no se marca, sábado o domingo se recorre al viernes anterior';
   String get weekendToFridayShort =>
       isEn ? 'weekends → Fri' : 'fin de semana → vie';
+
+  // ── Concepts ──
+  String get concepts => isEn ? 'Concepts' : 'Conceptos';
+  String get searchOrCreateConcept =>
+      isEn ? 'Search or create a concept' : 'Buscar o crear concepto';
+  String createConceptNamed(String n) => isEn ? 'Create “$n”' : 'Crear “$n”';
+  String get newConcept => isEn ? 'New concept' : 'Nuevo concepto';
+  String get editConcept => isEn ? 'Edit concept' : 'Editar concepto';
+  String get conceptName => isEn ? 'Name' : 'Nombre';
+  String get create => isEn ? 'Create' : 'Crear';
+  String get conceptExists =>
+      isEn ? 'That concept already exists' : 'Ese concepto ya existe';
+  String get hide => isEn ? 'Hide' : 'Ocultar';
+  String get show => isEn ? 'Show' : 'Mostrar';
+  String get rename => isEn ? 'Rename' : 'Renombrar';
+  String get hiddenTag => isEn ? 'Hidden' : 'Oculto';
+  String get builtInTag => isEn ? 'Built-in' : 'Predeterminado';
+  String usedInMovements(int n) =>
+      isEn
+          ? 'Used in $n ${n == 1 ? 'movement' : 'movements'}'
+          : 'Usado en $n ${n == 1 ? 'movimiento' : 'movimientos'}';
+  String renameUpdatesHint(int n) =>
+      isEn
+          ? 'The $n movements that use it will be updated too.'
+          : 'También se actualizarán los $n movimientos que lo usan.';
+  String get hideHint =>
+      isEn
+          ? 'It will no longer appear when choosing a concept. Existing movements keep it.'
+          : 'Ya no aparecerá al elegir concepto. Los movimientos que ya lo usan lo conservan.';
+  String get savingsLocked =>
+      isEn
+          ? 'Savings is used to separate what you save; it cannot be changed.'
+          : 'Ahorro se usa para separar lo que guardas; no se puede cambiar.';
+  String get noConceptMatch =>
+      isEn ? 'No concept matches' : 'Ningún concepto coincide';
+
+  // ── Menu ──
+  String get menuBudget => isEn ? 'Budget' : 'Presupuesto';
+  String get configureProfile => isEn ? 'Set up profile' : 'Configurar perfil';
+  String get addYourName => isEn ? 'Add your name' : 'Agrega tu nombre';
+  String get modules => isEn ? 'Modules' : 'Módulos';
 
   // ── Backup ──
   String get backup => isEn ? 'Backup' : 'Respaldo';

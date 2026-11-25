@@ -1,3 +1,4 @@
+import 'package:budgetfy/providers/concept_provider.dart';
 import 'package:budgetfy/providers/finance_provider.dart';
 import 'package:budgetfy/providers/settings_provider.dart';
 import 'package:budgetfy/screens/layout.dart';
@@ -24,6 +25,7 @@ class MyApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider(create: (_) => FinanceProvider()),
+        ChangeNotifierProvider(create: (_) => ConceptProvider()..load()),
       ],
       child: Consumer<SettingsProvider>(
         builder:

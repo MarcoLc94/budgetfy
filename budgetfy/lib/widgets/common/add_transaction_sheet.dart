@@ -4,23 +4,11 @@ import 'package:provider/provider.dart';
 import '../../core/app_theme.dart';
 import '../../models/recurring_series.dart';
 import '../../models/transaction.dart';
+import '../../providers/concept_provider.dart';
 import '../../providers/finance_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/recurrence.dart';
-
-const _incomeCategories = ['Salario', 'Freelance', 'Inversión', 'Bono', 'Otro'];
-const _expenseCategories = [
-  'Comida',
-  'Transporte',
-  'Vivienda',
-  'Entretenimiento',
-  'Salud',
-  'Compras',
-  'Educación',
-  'Servicios',
-  kSavingsCategory,
-  'Otro',
-];
+import 'concept_dialog.dart';
 
 class AddTransactionSheet extends StatefulWidget {
   final FinanceProvider provider;
@@ -68,7 +56,15 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
 
   bool _isIncome = false;
   late DateTime _selectedDate;
-  String _selectedCategory = _expenseCategories.first;
+  String _selectedCategory = 'Otro';
+  final _conceptQuery = TextEditingController();
+
+  /// Primer concepto visible del tipo (default al crear o cambiar de tipo).
+  String _firstConcept(bool isIncome) {
+    final list = context.read<ConceptProvider>().active(isIncome);
+    return list.isEmpty ? 'Otro' : list.first.name;
+  }
+
   bool _isRecurring = false;
   RecurringType _recurringType = RecurringType.monthly;
   bool _saving = false;
@@ -109,8 +105,9 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       );
       _isIncome = t.isIncome;
       _selectedDate = t.date;
-      final cats = t.isIncome ? _incomeCategories : _expenseCategories;
-      _selectedCategory = cats.contains(t.category) ? t.category : cats.first;
+      // Se respeta el concepto del movimiento aunque esté oculto o ya no
+      // exista en el catálogo.
+      _selectedCategory = t.category;
       _isRecurring = t.isRecurring;
       _recurringType = t.recurringType;
       _intervalController.text = t.recurringIntervalDays.toString();
@@ -132,8 +129,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       _selectedDate = widget.initialDate ?? DateTime.now();
       _isPaid = defaultPaidFor(_selectedDate);
       _isIncome = widget.initialIsIncome;
-      _selectedCategory =
-          _isIncome ? _incomeCategories.first : _expenseCategories.first;
+      _selectedCategory = _firstConcept(_isIncome);
     }
   }
 
@@ -142,14 +138,29 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
     _descController.dispose();
     _amountController.dispose();
     _intervalController.dispose();
+    _conceptQuery.dispose();
     super.dispose();
   }
 
   void _toggleType(bool isIncome) {
     setState(() {
       _isIncome = isIncome;
-      _selectedCategory =
-          isIncome ? _incomeCategories.first : _expenseCategories.first;
+      _selectedCategory = _firstConcept(isIncome);
+    });
+  }
+
+  Future<void> _createConcept(String name) async {
+    final c = await showCreateConceptDialog(
+      context,
+      initialName: name,
+      initialIsIncome: _isIncome,
+    );
+    if (c == null || !mounted) return;
+    setState(() {
+      // Si se creó del otro tipo, la hoja cambia a ese tipo.
+      _isIncome = c.isIncome;
+      _selectedCategory = c.name;
+      _conceptQuery.clear();
     });
   }
 
@@ -406,7 +417,23 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<SettingsProvider>().strings;
-    final categories = _isIncome ? _incomeCategories : _expenseCategories;
+    final concepts = context.watch<ConceptProvider>();
+    final query = normalizeForSearch(_conceptQuery.text);
+    final names = [for (final c in concepts.active(_isIncome)) c.name];
+    // El concepto del movimiento editado se muestra aunque esté oculto.
+    if (!names.contains(_selectedCategory)) names.insert(0, _selectedCategory);
+    final categories =
+        query.isEmpty
+            ? names
+            : names
+                .where(
+                  (n) =>
+                      normalizeForSearch(n).contains(query) ||
+                      normalizeForSearch(s.categoryLabel(n)).contains(query),
+                )
+                .toList();
+    final typed = _conceptQuery.text.trim();
+    final canCreate = typed.isNotEmpty && !concepts.exists(typed, _isIncome);
     final bottomPadding = MediaQuery.of(context).viewInsets.bottom;
 
     return Container(
@@ -557,22 +584,105 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
             const SizedBox(height: 8),
+            // Buscar entre los conceptos; si no existe, ofrecer crearlo.
+            SizedBox(
+              height: 42,
+              child: TextField(
+                controller: _conceptQuery,
+                onChanged: (_) => setState(() {}),
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: s.searchOrCreateConcept,
+                  hintStyle: TextStyle(
+                    color: AppColors.textSecondary.withValues(alpha: 0.7),
+                    fontSize: 13,
+                  ),
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    size: 18,
+                    color: AppColors.textSecondary,
+                  ),
+                  suffixIcon:
+                      _conceptQuery.text.isEmpty
+                          ? null
+                          : IconButton(
+                            icon: Icon(
+                              Icons.close,
+                              size: 16,
+                              color: AppColors.textSecondary,
+                            ),
+                            onPressed:
+                                () => setState(() => _conceptQuery.clear()),
+                          ),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children:
-                  categories
-                      .map(
-                        (cat) => _CategoryChip(
-                          label: s.categoryLabel(cat),
-                          selected: cat == _selectedCategory,
-                          isIncome: _isIncome,
-                          isSavings: cat == kSavingsCategory,
-                          onTap: () => setState(() => _selectedCategory = cat),
+              children: [
+                for (final cat in categories)
+                  _CategoryChip(
+                    label: s.categoryLabel(cat),
+                    selected: cat == _selectedCategory,
+                    isIncome: _isIncome,
+                    isSavings: !_isIncome && cat == kSavingsCategory,
+                    onTap: () => setState(() => _selectedCategory = cat),
+                  ),
+                if (canCreate)
+                  GestureDetector(
+                    onTap: () => _createConcept(typed),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryPurple.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: AppColors.primaryPurple.withValues(alpha: 0.7),
                         ),
-                      )
-                      .toList(),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.add_rounded,
+                            size: 16,
+                            color: AppColors.lightPurple,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              s.createConceptNamed(typed),
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.lightPurple,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
             ),
+            if (categories.isEmpty && !canCreate)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  s.noConceptMatch,
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
             const SizedBox(height: 28),
             SizedBox(
               width: double.infinity,

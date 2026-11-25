@@ -1,4 +1,6 @@
 import 'package:budgetfy/core/app_theme.dart';
+import 'package:budgetfy/models/concept.dart';
+import 'package:budgetfy/providers/concept_provider.dart';
 import 'package:budgetfy/providers/finance_provider.dart';
 import 'package:budgetfy/providers/settings_provider.dart';
 import 'package:budgetfy/widgets/common/add_transaction_sheet.dart';
@@ -21,6 +23,12 @@ void main() {
       providers: [
         ChangeNotifierProvider.value(value: st),
         ChangeNotifierProvider.value(value: finance),
+        ChangeNotifierProvider.value(
+          value: ConceptProvider.withConcepts([
+            for (final n in kDefaultExpenseCategories)
+              Concept(name: n, isIncome: false, isSystem: true),
+          ]),
+        ),
       ],
       child: MaterialApp(
         theme: AppTheme.dark,
