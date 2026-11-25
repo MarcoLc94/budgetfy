@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../core/app_strings.dart';
 import '../core/app_theme.dart';
+import '../core/period.dart';
 import '../models/transaction.dart';
 import '../providers/finance_provider.dart';
 import '../providers/settings_provider.dart';
@@ -11,10 +11,6 @@ import '../services/database_service.dart';
 import '../widgets/common/add_transaction_sheet.dart';
 import '../widgets/common/paid_chip.dart';
 import 'day_detail.dart';
-
-const _kStart = 'period_start';
-const _kEnd = 'period_end';
-const _kCarry = 'period_carry';
 
 /// Ingresos vs gastos en un rango de fechas libre (p. ej. del 25 de nov a la
 /// siguiente quincena), con saldo acumulado día a día para ver cuánto dinero
@@ -56,28 +52,21 @@ class _PeriodDetailState extends State<PeriodDetail> {
   }
 
   Future<void> _restoreAndLoad() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final s = DateTime.tryParse(prefs.getString(_kStart) ?? '');
-      final e = DateTime.tryParse(prefs.getString(_kEnd) ?? '');
-      if (s != null && e != null && !e.isBefore(s)) {
-        _start = s;
-        _end = e;
-      }
-      _carry = prefs.getBool(_kCarry) ?? false;
-    } catch (_) {
-      // Sin preferencias guardadas: se usan los valores por defecto.
+    final settings = context.read<SettingsProvider>();
+    final saved = settings.customRange;
+    if (saved != null) {
+      _start = saved.start;
+      _end = saved.end;
     }
+    _carry = settings.periodCarry;
     await _reload();
   }
 
+  /// El rango se comparte con el periodo "Personalizado" del dashboard.
   Future<void> _persist() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kStart, _start.toIso8601String());
-      await prefs.setString(_kEnd, _end.toIso8601String());
-      await prefs.setBool(_kCarry, _carry);
-    } catch (_) {}
+    final settings = context.read<SettingsProvider>();
+    await settings.setCustomRange(Period(_start, _end));
+    await settings.setPeriodCarry(_carry);
   }
 
   Future<void> _reload() async {

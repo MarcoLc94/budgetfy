@@ -1,30 +1,8 @@
 import 'package:flutter/material.dart';
+import '../core/period.dart';
 import '../models/recurring_series.dart';
 import '../models/transaction.dart';
 import '../services/database_service.dart';
-
-class WeekData {
-  final DateTime start;
-  final DateTime end;
-  final List<Transaction> transactions;
-
-  const WeekData({
-    required this.start,
-    required this.end,
-    required this.transactions,
-  });
-
-  double get income => transactions
-      .where((t) => t.isIncome)
-      .fold(0.0, (s, t) => s + t.amount);
-
-  double get expenses => transactions
-      .where((t) => !t.isIncome)
-      .fold(0.0, (s, t) => s + t.amount);
-
-  double get balance => income - expenses;
-  bool get isEmpty => transactions.isEmpty;
-}
 
 class MonthData {
   final int month;
@@ -75,21 +53,36 @@ class RecurringGroup {
 
 class FinanceProvider extends ChangeNotifier {
   int _year = DateTime.now().year;
+
+  /// Ventana de fechas cargada en memoria: el año activo más un margen
+  /// (o lo que haga falta para cubrir el periodo visible en el dashboard).
+  DateTime _from = DateTime(DateTime.now().year - 1, 12, 1);
+  DateTime _to = DateTime(DateTime.now().year + 1, 1, 31);
+  int _loadSeq = 0;
   List<Transaction> _transactions = [];
   Map<String, RecurringSeries> _series = {};
   bool _isLoading = false;
 
   int get year => _year;
   bool get isLoading => _isLoading;
+  /// Todo lo cargado (incluye el margen fuera del año activo).
   List<Transaction> get transactions => List.unmodifiable(_transactions);
+
+  /// Solo lo del año activo (totales anuales, meses, recurrentes).
+  Iterable<Transaction> get _yearTxs =>
+      _transactions.where((t) => t.date.year == _year);
+
+  /// Movimientos dentro de [p] (debe estar cubierto; ver [ensureCovers]).
+  List<Transaction> transactionsIn(Period p) =>
+      _transactions.where((t) => p.contains(t.date)).toList();
   RecurringSeries? seriesOf(Transaction t) =>
       t.recurringGroupId == null ? null : _series[t.recurringGroupId];
 
-  double get totalIncome => _transactions
+  double get totalIncome => _yearTxs
       .where((t) => t.isIncome)
       .fold(0.0, (s, t) => s + t.amount);
 
-  double get totalExpenses => _transactions
+  double get totalExpenses => _yearTxs
       .where((t) => !t.isIncome)
       .fold(0.0, (s, t) => s + t.amount);
 
@@ -99,56 +92,62 @@ class FinanceProvider extends ChangeNotifier {
     12,
     (i) => MonthData(
       month: i + 1,
-      transactions: _transactions.where((t) => t.date.month == i + 1).toList(),
+      transactions: _yearTxs.where((t) => t.date.month == i + 1).toList(),
     ),
   );
 
-  List<WeekData> get weeksData {
-    final jan1 = DateTime(_year, 1, 1);
-    final offset = jan1.weekday - 1;
-    var weekStart = jan1.subtract(Duration(days: offset));
-    final dec31 = DateTime(_year, 12, 31);
-    final weeks = <WeekData>[];
-
-    while (!weekStart.isAfter(dec31)) {
-      final weekEnd = weekStart.add(const Duration(days: 6));
-      final txs = _transactions.where((t) {
-        final d = DateTime(t.date.year, t.date.month, t.date.day);
-        return !d.isBefore(weekStart) && !d.isAfter(weekEnd);
-      }).toList();
-      weeks.add(WeekData(start: weekStart, end: weekEnd, transactions: txs));
-      weekStart = weekStart.add(const Duration(days: 7));
-    }
-    return weeks;
-  }
-
   MonthData getMonthData(int month) => MonthData(
     month: month,
-    transactions: _transactions
+    transactions: _yearTxs
         .where((t) => t.date.month == month)
         .toList()
       ..sort((a, b) => b.date.compareTo(a.date)),
   );
 
-  /// Carga el año, generando antes las repeticiones de las series
-  /// recurrentes que aún no existan para ese año.
-  Future<void> loadYear(int year) async {
+  /// Carga el año (con un mes de margen a cada lado), generando antes las
+  /// repeticiones de las series recurrentes que aún no existan.
+  Future<void> loadYear(int year) => _loadWindow(
+        year,
+        DateTime(year - 1, 12, 1),
+        DateTime(year + 1, 1, 31),
+      );
+
+  /// Garantiza que [start]..[end] esté cargado; si no, recentra la ventana
+  /// en el año del periodo.
+  Future<void> ensureCovers(DateTime start, DateTime end) async {
+    if (!dayOf(start).isBefore(_from) && !dayOf(end).isAfter(_to)) return;
+    final y = Period(start, end).middle.year;
+    var from = DateTime(y - 1, 12, 1);
+    var to = DateTime(y + 1, 1, 31);
+    if (start.isBefore(from)) from = dayOf(start);
+    if (end.isAfter(to)) to = dayOf(end);
+    await _loadWindow(y, from, to);
+  }
+
+  /// Recarga la ventana actual (tras agregar/editar/borrar).
+  Future<void> _reload() => _loadWindow(_year, _from, _to);
+
+  Future<void> _loadWindow(int year, DateTime from, DateTime to) async {
+    final seq = ++_loadSeq;
     _isLoading = true;
     _year = year;
+    _from = from;
+    _to = to;
     notifyListeners();
     List<Transaction> loaded;
     Map<String, RecurringSeries> series;
     try {
-      await DatabaseService.ensureRecurringForYear(year);
-      loaded = List<Transaction>.from(await DatabaseService.getByYear(year));
+      await DatabaseService.ensureRecurringForRange(from, to);
+      loaded = await DatabaseService.getByRange(from, to);
+      loaded.sort((a, b) => b.date.compareTo(a.date));
       series = {for (final s in await DatabaseService.getAllSeries()) s.id: s};
     } catch (e) {
-      debugPrint('loadYear($year) falló: $e');
+      debugPrint('carga $from..$to falló: $e');
       loaded = [];
       series = {};
     }
-    // Si el usuario cambió de año mientras cargaba, descartar este resultado.
-    if (year != _year) return;
+    // Si llegó otra carga más reciente mientras esta corría, descartarla.
+    if (seq != _loadSeq) return;
     _transactions = loaded;
     _series = series;
     _isLoading = false;
@@ -166,12 +165,12 @@ class FinanceProvider extends ChangeNotifier {
     } else {
       await DatabaseService.insertTransaction(t);
     }
-    await loadYear(_year);
+    await _reload();
   }
 
   Future<void> update(Transaction t) async {
     await DatabaseService.updateTransaction(t);
-    await loadYear(_year);
+    await _reload();
   }
 
   /// Aplica los cambios de [edited] a su serie desde su fecha en adelante.
@@ -188,7 +187,7 @@ class FinanceProvider extends ChangeNotifier {
       isIncome: edited.isIncome,
       category: edited.category,
     );
-    await loadYear(_year);
+    await _reload();
   }
 
   /// Borra esta repetición y todas las siguientes; la serie termina antes.
@@ -204,7 +203,7 @@ class FinanceProvider extends ChangeNotifier {
     );
     notifyListeners();
     await DatabaseService.endSeriesBefore(id, day);
-    await loadYear(_year);
+    await _reload();
   }
 
   /// Marca pagado/pendiente. Se refleja al instante en memoria.
@@ -227,7 +226,7 @@ class FinanceProvider extends ChangeNotifier {
     _transactions.removeWhere((t) => t.id == id);
     notifyListeners();
     await DatabaseService.deleteTransaction(id);
-    await loadYear(_year);
+    await _reload();
   }
 
   Future<void> deleteMany(List<int> ids) async {
@@ -235,14 +234,14 @@ class FinanceProvider extends ChangeNotifier {
     _transactions.removeWhere((t) => idSet.contains(t.id));
     notifyListeners();
     await DatabaseService.deleteTransactions(ids);
-    await loadYear(_year);
+    await _reload();
   }
 
   /// Series recurrentes del año cargado, agrupadas por su group id. Las filas
   /// legadas sin group id se agrupan por sus campos comunes.
   List<RecurringGroup> get recurringGroups {
     final Map<String, List<Transaction>> map = {};
-    for (final t in _transactions.where((t) => t.isRecurring)) {
+    for (final t in _yearTxs.where((t) => t.isRecurring)) {
       final key = t.recurringGroupId ??
           'legacy|${t.description}|${t.amount}|${t.isIncome}|'
               '${t.recurringType.name}|${t.category}';
@@ -267,13 +266,13 @@ class FinanceProvider extends ChangeNotifier {
   /// Elimina todas las instancias de una serie recurrente (todos los años).
   Future<void> deleteRecurringSeries(Transaction sample) async {
     await DatabaseService.deleteRecurringSeries(sample);
-    await loadYear(_year);
+    await _reload();
   }
 
   /// Reemplaza todos los datos con un respaldo y recarga.
   Future<int> importBackup(Map<String, dynamic> data) async {
     final n = await DatabaseService.importAll(data);
-    await loadYear(_year);
+    await _reload();
     return n;
   }
 }

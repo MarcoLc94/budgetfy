@@ -1,3 +1,4 @@
+import '../core/period.dart';
 import '../models/transaction.dart';
 
 const _monthsFullEs = [
@@ -126,6 +127,31 @@ class Strings {
   String noTypeThisMonth(String type) => isEn
       ? 'No ${type.toLowerCase()} registered this month'
       : 'No hay ${type.toLowerCase()} registrados este mes';
+
+  // ── Dashboard periods / views ──
+  String periodTypeLabel(PeriodType t) {
+    switch (t) {
+      case PeriodType.daily:
+        return isEn ? 'Daily' : 'Diario';
+      case PeriodType.weekly:
+        return isEn ? 'Weekly' : 'Semanal';
+      case PeriodType.fortnight:
+        return isEn ? 'Semi-monthly' : 'Quincenal';
+      case PeriodType.biweekly:
+        return isEn ? 'Biweekly' : 'Catorcenal';
+      case PeriodType.monthly:
+        return isEn ? 'Monthly' : 'Mensual';
+      case PeriodType.custom:
+        return isEn ? 'Custom' : 'Personalizado';
+    }
+  }
+  String get viewLabel => isEn ? 'View' : 'Vista';
+  String get listView => isEn ? 'List' : 'Lista';
+  String get calendarView => isEn ? 'Calendar' : 'Calendario';
+  String get pickPayday =>
+      isEn ? 'Pick one of your paydays' : 'Elige uno de tus días de pago';
+  String get changePayday =>
+      isEn ? 'Change payday' : 'Cambiar día de pago';
 
   // ── Custom period ──
   String get period => isEn ? 'Period' : 'Periodo';

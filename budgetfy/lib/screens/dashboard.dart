@@ -3,10 +3,12 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../core/app_strings.dart';
 import '../core/app_theme.dart';
+import '../core/period.dart';
 import '../models/transaction.dart';
 import '../providers/finance_provider.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/common/add_transaction_sheet.dart';
+import '../widgets/common/paid_chip.dart';
 import 'day_detail.dart';
 import 'month_detail.dart';
 import 'month_type_detail.dart';
@@ -18,7 +20,33 @@ import 'settings.dart';
 const _neutralBlue = Color(0xFF3D7BF4);
 const _weekendAmber = Color(0xFFFFB347);
 
-enum _ViewMode { monthly, weekly }
+/// Página que representa el periodo actual en el PageView de periodos; deja
+/// deslizar hacia atrás y adelante sin límite práctico.
+const _kBasePage = 100000;
+
+/// Texto corto de un periodo: «16–30 nov», «28 dic – 3 ene 2027»,
+/// «Noviembre 2026», «Mié 25 nov».
+String periodRangeLabel(Strings s, Period p, PeriodType t) {
+  final now = DateTime.now();
+  String md(DateTime d) =>
+      '${d.day} ${s.monthsShort[d.month - 1].toLowerCase()}';
+  final yearSuffix =
+      (p.start.year != now.year || p.end.year != now.year)
+          ? ' ${p.end.year}'
+          : '';
+  switch (t) {
+    case PeriodType.daily:
+      return '${s.daysShort[p.start.weekday - 1]} ${md(p.start)}$yearSuffix';
+    case PeriodType.monthly:
+      return '${s.monthsFull[p.start.month - 1]} ${p.start.year}';
+    default:
+      if (p.start.month == p.end.month && p.start.year == p.end.year) {
+        return '${p.start.day}–${p.end.day} '
+            '${s.monthsShort[p.start.month - 1].toLowerCase()}$yearSuffix';
+      }
+      return '${md(p.start)} – ${md(p.end)}$yearSuffix';
+  }
+}
 
 class Dashboard extends StatefulWidget {
   const Dashboard({super.key});
@@ -28,16 +56,14 @@ class Dashboard extends StatefulWidget {
 }
 
 class _DashboardState extends State<Dashboard> {
-  _ViewMode _viewMode = _ViewMode.weekly;
-
-  // Summary card
+  // Vista "Mensual + Lista": tarjeta deslizable de 12 meses + cuadrícula.
   late PageController _summaryController;
   int _summaryMonth = DateTime.now().month;
 
-  // Weekly view
-  PageController? _weekController;
-  int _weekControllerYear = 0;
-  int _currentWeekIndex = 0;
+  // Todas las demás vistas: PageView de periodos (lista o calendario).
+  PageController? _pager;
+  String? _pagerKey;
+  int _offset = 0; // 0 = periodo que contiene hoy
 
   @override
   void initState() {
@@ -48,89 +74,207 @@ class _DashboardState extends State<Dashboard> {
   @override
   void dispose() {
     _summaryController.dispose();
-    _weekController?.dispose();
+    _pager?.dispose();
     super.dispose();
   }
 
-  PageController _getWeekController(List<WeekData> weeks, int year) {
-    if (_weekController != null && _weekControllerYear == year) {
-      return _weekController!;
-    }
-    _weekController?.dispose();
-    _weekControllerYear = year;
-    final today = DateTime.now();
-    final todayDate = DateTime(today.year, today.month, today.day);
-    int idx = weeks.indexWhere(
-      (w) => !todayDate.isBefore(w.start) && !todayDate.isAfter(w.end),
-    );
-    _currentWeekIndex = idx.clamp(0, weeks.isEmpty ? 0 : weeks.length - 1);
-    _weekController = PageController(initialPage: _currentWeekIndex);
-    return _weekController!;
+  bool _isMonthGrid(SettingsProvider st) =>
+      st.dashPeriod == PeriodType.monthly && !st.dashCalendar;
+
+  String _configKey(SettingsProvider st) =>
+      '${st.dashPeriod.name}|${st.biweeklyAnchor}|${st.customRange}';
+
+  Period _periodAt(SettingsProvider st, int offset) {
+    final cfg = st.periodConfig;
+    return cfg.shift(cfg.containing(DateTime.now()), offset);
   }
 
-  void _toggleView() {
-    // Al desmontarse un PageView, su controller vuelve a initialPage cuando se
-    // reengancha; recreamos los controllers en la página que muestra el
-    // estado para que puntos/etiquetas no queden desincronizados.
-    final oldSummary = _summaryController;
-    final oldWeek = _weekController;
-    setState(() {
-      _viewMode = _viewMode == _ViewMode.monthly
-          ? _ViewMode.weekly
-          : _ViewMode.monthly;
-      _summaryController = PageController(initialPage: _summaryMonth - 1);
-      if (oldWeek != null) {
-        _weekController = PageController(initialPage: _currentWeekIndex);
-      }
-    });
+  /// Controller del PageView de periodos. Se recrea si cambia el tipo de
+  /// periodo (vuelve al actual) o si se forzó con [_resetPager].
+  PageController _ensurePager(SettingsProvider st) {
+    final key = _configKey(st);
+    if (_pager != null && _pagerKey == key) return _pager!;
+    if (_pagerKey != null && _pagerKey != key) _offset = 0;
+    final old = _pager;
+    _pagerKey = key;
+    _pager = PageController(initialPage: _kBasePage + _offset);
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+    _scheduleCover(st);
+    return _pager!;
+  }
+
+  void _resetPager() {
+    final old = _pager;
+    _pager = null;
+    _pagerKey = null;
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+  }
+
+  /// Asegura que el provider tenga cargadas las fechas del periodo visible
+  /// (p. ej. al deslizar de diciembre a enero).
+  void _scheduleCover(SettingsProvider st) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      oldSummary.dispose();
-      if (oldWeek != null && oldWeek != _weekController) oldWeek.dispose();
+      if (!mounted) return;
+      final p = _periodAt(st, _offset);
+      context.read<FinanceProvider>().ensureCovers(p.start, p.end);
     });
+  }
+
+  void _onPageChanged(SettingsProvider st, int page) {
+    setState(() => _offset = page - _kBasePage);
+    final p = _periodAt(st, _offset);
+    context.read<FinanceProvider>().ensureCovers(p.start, p.end);
+  }
+
+  void _setCalendar(
+    SettingsProvider st,
+    FinanceProvider finance,
+    bool calendar,
+  ) {
+    if (calendar == st.dashCalendar) return;
+    if (st.dashPeriod == PeriodType.monthly) {
+      final now = DateTime.now();
+      if (calendar) {
+        // El calendario abre en el mes que mostraba la tarjeta.
+        _offset = (finance.year - now.year) * 12 + (_summaryMonth - now.month);
+        _resetPager();
+      } else {
+        final p = _periodAt(st, _offset);
+        _summaryMonth = p.start.month;
+        final old = _summaryController;
+        _summaryController = PageController(initialPage: _summaryMonth - 1);
+        WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+        if (p.start.year != finance.year) finance.loadYear(p.start.year);
+      }
+    }
+    st.setDashCalendar(calendar);
+  }
+
+  Future<bool> _pickAnchor(SettingsProvider st) async {
+    final picked = await showDatePicker(
+      context: context,
+      helpText: st.strings.pickPayday,
+      initialDate: st.biweeklyAnchor ?? DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked == null) return false;
+    await st.setBiweeklyAnchor(picked);
+    return true;
+  }
+
+  Future<bool> _pickCustom(SettingsProvider st) async {
+    final now = dayOf(DateTime.now());
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      initialDateRange:
+          st.customRange == null
+              ? DateTimeRange(start: now, end: addDays(now, 14))
+              : DateTimeRange(
+                start: st.customRange!.start,
+                end: st.customRange!.end,
+              ),
+    );
+    if (picked == null) return false;
+    await st.setCustomRange(Period(picked.start, picked.end));
+    return true;
+  }
+
+  Future<void> _onPeriodMenu(SettingsProvider st, String value) async {
+    if (value == 'edit_anchor') {
+      await _pickAnchor(st);
+      return;
+    }
+    if (value == 'edit_custom') {
+      await _pickCustom(st);
+      return;
+    }
+    final type = PeriodType.values.byName(value);
+    if (type == PeriodType.biweekly && st.biweeklyAnchor == null) {
+      if (!await _pickAnchor(st)) return;
+    }
+    if (type == PeriodType.custom && st.customRange == null) {
+      if (!await _pickCustom(st)) return;
+    }
+    await st.setDashPeriod(type);
   }
 
   @override
   Widget build(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
     return Consumer<FinanceProvider>(
       builder: (context, finance, _) {
-        final weeks = finance.weeksData;
-        final controller =
-            _viewMode == _ViewMode.weekly && weeks.isNotEmpty
-                ? _getWeekController(weeks, finance.year)
-                : null;
+        final monthGrid = _isMonthGrid(settings);
+        final pager = monthGrid ? null : _ensurePager(settings);
+        final period = _periodAt(settings, _offset);
+        final today = DateTime.now();
 
         return Scaffold(
           backgroundColor: AppColors.darkBg,
           body: CustomScrollView(
             slivers: [
-              _buildAppBar(finance, weeks, controller),
+              _buildAppBar(finance, settings, monthGrid),
               SliverToBoxAdapter(
-                child: _buildSummaryCard(finance, weeks),
+                child:
+                    monthGrid
+                        ? _buildMonthlySummaryCard(finance, settings)
+                        : _PeriodSummaryCard(
+                          period: period,
+                          type: settings.dashPeriod,
+                          transactions: finance.transactionsIn(period),
+                        ),
               ),
-              if (_viewMode == _ViewMode.monthly)
+              SliverToBoxAdapter(
+                child: _buildViewRow(settings, finance, monthGrid, period),
+              ),
+              if (monthGrid)
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
                   sliver: _buildMonthGrid(finance),
                 )
               else
                 SliverFillRemaining(
                   hasScrollBody: true,
-                  child: _buildWeekPageView(finance, weeks, controller),
+                  child: PageView.builder(
+                    controller: pager,
+                    onPageChanged: (i) => _onPageChanged(settings, i),
+                    itemBuilder: (context, i) {
+                      final p = _periodAt(settings, i - _kBasePage);
+                      final txs = finance.transactionsIn(p);
+                      return settings.dashCalendar
+                          ? _CalendarPage(period: p, transactions: txs)
+                          : _ListPage(
+                            period: p,
+                            transactions: txs,
+                            daily: settings.dashPeriod == PeriodType.daily,
+                          );
+                    },
+                  ),
                 ),
             ],
           ),
-          floatingActionButton: _viewMode == _ViewMode.monthly
-              ? FloatingActionButton.extended(
-                  onPressed: () => AddTransactionSheet.show(context, finance),
-                  backgroundColor: AppColors.primaryPurple,
-                  foregroundColor: Colors.white,
-                  icon: const Icon(Icons.add),
-                  label: Text(
-                    context.watch<SettingsProvider>().strings.add,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                )
-              : null,
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed:
+                () => AddTransactionSheet.show(
+                  context,
+                  finance,
+                  initialDate:
+                      monthGrid || period.contains(today) ? null : period.start,
+                ),
+            backgroundColor: AppColors.primaryPurple,
+            foregroundColor: Colors.white,
+            icon: const Icon(Icons.add),
+            label: Text(
+              settings.strings.add,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
         );
       },
     );
@@ -138,12 +282,9 @@ class _DashboardState extends State<Dashboard> {
 
   SliverAppBar _buildAppBar(
     FinanceProvider finance,
-    List<WeekData> weeks,
-    PageController? controller,
+    SettingsProvider settings,
+    bool monthGrid,
   ) {
-    final isMonthly = _viewMode == _ViewMode.monthly;
-    final settings = context.watch<SettingsProvider>();
-    final s = settings.strings;
     return SliverAppBar(
       backgroundColor: AppColors.darkBg,
       pinned: true,
@@ -151,10 +292,11 @@ class _DashboardState extends State<Dashboard> {
         children: [
           // Profile avatar
           GestureDetector(
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const ProfileScreen()),
-            ),
+            onTap:
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ProfileScreen()),
+                ),
             child: Container(
               width: 34,
               height: 34,
@@ -178,86 +320,121 @@ class _DashboardState extends State<Dashboard> {
             ),
           ),
           const SizedBox(width: 8),
-          GestureDetector(
-            onTap: _toggleView,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: isMonthly
-                    ? AppColors.primaryPurple.withValues(alpha: 0.25)
-                    : AppColors.mintGreen.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: isMonthly
-                      ? AppColors.primaryPurple.withValues(alpha: 0.6)
-                      : AppColors.mintGreen.withValues(alpha: 0.5),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    isMonthly
-                        ? Icons.calendar_month_outlined
-                        : Icons.calendar_view_week_outlined,
-                    size: 13,
-                    color: isMonthly
-                        ? AppColors.lightPurple
-                        : AppColors.mintGreen,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    isMonthly ? s.monthly : s.weekly,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: isMonthly
-                          ? AppColors.lightPurple
-                          : AppColors.mintGreen,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          _PeriodTypeButton(
+            settings: settings,
+            onSelected: (v) => _onPeriodMenu(settings, v),
           ),
           const SizedBox(width: 8),
           _CircleBtn(
             icon: Icons.repeat_rounded,
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const RecurringList()),
-            ),
+            onTap:
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const RecurringList()),
+                ),
           ),
           const SizedBox(width: 6),
           _CircleBtn(
             icon: Icons.settings_outlined,
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
-            ),
+            onTap:
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                ),
           ),
-          const Spacer(),
-          if (isMonthly)
-            _YearSelector(finance: finance)
-          else
-            _WeekMonthLabel(
-              weeks: weeks,
-              currentIndex: _currentWeekIndex,
-              controller: controller,
-              onPageChange: (i) => setState(() => _currentWeekIndex = i),
-            ),
         ],
       ),
     );
   }
 
-  Widget _buildSummaryCard(FinanceProvider finance, List<WeekData> weeks) {
-    if (_viewMode == _ViewMode.weekly && weeks.isNotEmpty) {
-      return _buildWeeklySummaryCard(weeks, finance);
-    }
+  /// Fila bajo la tarjeta: ◀ periodo ▶ y el toggle Lista | Calendario.
+  Widget _buildViewRow(
+    SettingsProvider st,
+    FinanceProvider finance,
+    bool monthGrid,
+    Period period,
+  ) {
+    final s = st.strings;
+    final type = st.dashPeriod;
+    final editable = type == PeriodType.custom || type == PeriodType.biweekly;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Row(
+        children: [
+          if (monthGrid) ...[
+            _YearSelector(finance: finance),
+            const Spacer(),
+          ] else ...[
+            _ArrowBtn(
+              icon: Icons.chevron_left,
+              onTap:
+                  () => _pager?.previousPage(
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeInOut,
+                  ),
+            ),
+            Expanded(
+              child: GestureDetector(
+                onTap:
+                    editable
+                        ? () =>
+                            type == PeriodType.custom
+                                ? _pickCustom(st)
+                                : _pickAnchor(st)
+                        : null,
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          periodRangeLabel(s, period, type),
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (editable) ...[
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.edit_calendar_outlined,
+                            size: 13,
+                            color: AppColors.textSecondary,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            _ArrowBtn(
+              icon: Icons.chevron_right,
+              onTap:
+                  () => _pager?.nextPage(
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeInOut,
+                  ),
+            ),
+          ],
+          const SizedBox(width: 8),
+          _ViewToggle(
+            calendar: st.dashCalendar,
+            listLabel: s.listView,
+            calendarLabel: s.calendarView,
+            onChanged: (v) => _setCalendar(st, finance, v),
+          ),
+        ],
+      ),
+    );
+  }
 
-    final settings = context.watch<SettingsProvider>();
+  Widget _buildMonthlySummaryCard(
+    FinanceProvider finance,
+    SettingsProvider settings,
+  ) {
     final s = settings.strings;
 
     // Monthly mode — swipeable 12-month card
@@ -267,7 +444,7 @@ class _DashboardState extends State<Dashboard> {
     return Column(
       children: [
         SizedBox(
-          height: 200,
+          height: 212,
           child: PageView.builder(
             controller: _summaryController,
             itemCount: 12,
@@ -277,8 +454,7 @@ class _DashboardState extends State<Dashboard> {
               final monthData = finance.getMonthData(month);
               final monthBalance = monthData.balance;
               final isPositive = monthBalance >= 0;
-              final fmt =
-                  NumberFormat.currency(symbol: '\$', decimalDigits: 2);
+              final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
 
               return Container(
                 margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -299,12 +475,17 @@ class _DashboardState extends State<Dashboard> {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          '${s.balance} — ${s.monthsFull[month - 1]}',
-                          style: const TextStyle(
-                              color: Colors.white70, fontSize: 13),
+                        Expanded(
+                          child: Text(
+                            '${s.balance} — ${s.monthsFull[month - 1]}',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                            ),
+                          ),
                         ),
-                        const Spacer(),
+                        const SizedBox(width: 8),
                         _PeriodChip(label: s.period),
                       ],
                     ),
@@ -312,9 +493,10 @@ class _DashboardState extends State<Dashboard> {
                     Text(
                       '${isPositive ? '+' : ''}${fmt.format(monthBalance)}',
                       style: TextStyle(
-                        color: isPositive
-                            ? AppColors.mintGreen
-                            : AppColors.expenseRed,
+                        color:
+                            isPositive
+                                ? AppColors.mintGreen
+                                : AppColors.expenseRed,
                         fontSize: 32,
                         fontWeight: FontWeight.bold,
                       ),
@@ -322,17 +504,22 @@ class _DashboardState extends State<Dashboard> {
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        const Icon(Icons.calendar_today_outlined,
-                            color: Colors.white38, size: 12),
+                        const Icon(
+                          Icons.calendar_today_outlined,
+                          color: Colors.white38,
+                          size: 12,
+                        ),
                         const SizedBox(width: 4),
                         Text(
                           '${s.annual}: ${isYearPositive ? '+' : ''}${fmt.format(yearBalance)} ${settings.currency}',
                           style: const TextStyle(
-                              color: Colors.white38, fontSize: 12),
+                            color: Colors.white38,
+                            fontSize: 12,
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         _SummaryPill(
@@ -340,16 +527,18 @@ class _DashboardState extends State<Dashboard> {
                           label: s.income,
                           value: fmt.format(monthData.income),
                           color: AppColors.incomeGreen,
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => MonthTypeDetail(
-                                month: month,
-                                year: finance.year,
-                                isIncome: true,
+                          onTap:
+                              () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder:
+                                      (_) => MonthTypeDetail(
+                                        month: month,
+                                        year: finance.year,
+                                        isIncome: true,
+                                      ),
+                                ),
                               ),
-                            ),
-                          ),
                         ),
                         const SizedBox(width: 8),
                         _SummaryPill(
@@ -357,16 +546,18 @@ class _DashboardState extends State<Dashboard> {
                           label: s.expenses,
                           value: fmt.format(monthData.expenses),
                           color: AppColors.expenseRed,
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => MonthTypeDetail(
-                                month: month,
-                                year: finance.year,
-                                isIncome: false,
+                          onTap:
+                              () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder:
+                                      (_) => MonthTypeDetail(
+                                        month: month,
+                                        year: finance.year,
+                                        isIncome: false,
+                                      ),
+                                ),
                               ),
-                            ),
-                          ),
                         ),
                       ],
                     ),
@@ -383,34 +574,250 @@ class _DashboardState extends State<Dashboard> {
     );
   }
 
-  Widget _buildWeeklySummaryCard(List<WeekData> weeks, FinanceProvider finance) {
+  Widget _buildMonthGrid(FinanceProvider finance) {
+    final now = DateTime.now();
+    return SliverGrid(
+      delegate: SliverChildBuilderDelegate((context, index) {
+        final monthData = finance.monthsData[index];
+        final isCurrent =
+            monthData.month == now.month && finance.year == now.year;
+        return _MonthCard(
+          monthIndex: index,
+          monthData: monthData,
+          isCurrent: isCurrent,
+          onTap:
+              () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder:
+                      (_) => MonthDetail(
+                        month: monthData.month,
+                        year: finance.year,
+                      ),
+                ),
+              ),
+        );
+      }, childCount: 12),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 1.1,
+      ),
+    );
+  }
+}
+
+// ─── Period type selector (app bar) ──────────────────────────────────────────
+
+class _PeriodTypeButton extends StatelessWidget {
+  final SettingsProvider settings;
+  final void Function(String) onSelected;
+
+  const _PeriodTypeButton({required this.settings, required this.onSelected});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = settings.strings;
+    final current = settings.dashPeriod;
+    return PopupMenuButton<String>(
+      onSelected: onSelected,
+      color: AppColors.cardBg,
+      position: PopupMenuPosition.under,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      itemBuilder:
+          (_) => [
+            for (final t in PeriodType.values)
+              PopupMenuItem(
+                value: t.name,
+                child: Row(
+                  children: [
+                    Icon(
+                      t == current
+                          ? Icons.check_rounded
+                          : Icons.circle_outlined,
+                      size: 16,
+                      color:
+                          t == current
+                              ? AppColors.mintGreen
+                              : AppColors.textSecondary.withValues(alpha: 0.4),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      s.periodTypeLabel(t),
+                      style: TextStyle(color: AppColors.textPrimary),
+                    ),
+                  ],
+                ),
+              ),
+            if (current == PeriodType.biweekly ||
+                current == PeriodType.custom) ...[
+              const PopupMenuDivider(),
+              PopupMenuItem(
+                value:
+                    current == PeriodType.biweekly
+                        ? 'edit_anchor'
+                        : 'edit_custom',
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.edit_calendar_outlined,
+                      size: 16,
+                      color: AppColors.lightPurple,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      current == PeriodType.biweekly
+                          ? s.changePayday
+                          : s.changeDates,
+                      style: TextStyle(color: AppColors.textPrimary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: AppColors.mintGreen.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.mintGreen.withValues(alpha: 0.5)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.date_range_rounded,
+              size: 13,
+              color: AppColors.mintGreen,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              s.periodTypeLabel(current),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.mintGreen,
+              ),
+            ),
+            Icon(
+              Icons.arrow_drop_down_rounded,
+              size: 16,
+              color: AppColors.mintGreen,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─── View toggle (Lista | Calendario) ────────────────────────────────────────
+
+class _ViewToggle extends StatelessWidget {
+  final bool calendar;
+  final String listLabel;
+  final String calendarLabel;
+  final void Function(bool) onChanged;
+
+  const _ViewToggle({
+    required this.calendar,
+    required this.listLabel,
+    required this.calendarLabel,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    Widget seg(bool isCal, IconData icon, String label) {
+      final selected = calendar == isCal;
+      return GestureDetector(
+        onTap: () => onChanged(isCal),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color:
+                selected
+                    ? AppColors.primaryPurple.withValues(alpha: 0.35)
+                    : Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 15,
+                color:
+                    selected ? AppColors.textPrimary : AppColors.textSecondary,
+              ),
+              // Solo el segmento activo muestra su nombre, para ahorrar espacio.
+              if (selected) ...[
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          seg(false, Icons.view_agenda_outlined, listLabel),
+          seg(true, Icons.calendar_month_outlined, calendarLabel),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Summary card for any period ─────────────────────────────────────────────
+
+class _PeriodSummaryCard extends StatelessWidget {
+  final Period period;
+  final PeriodType type;
+  final List<Transaction> transactions;
+
+  const _PeriodSummaryCard({
+    required this.period,
+    required this.type,
+    required this.transactions,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final s = settings.strings;
-    final week = weeks[_currentWeekIndex];
-    // Use Thursday to determine the representative month (ISO standard)
-    final thursday = week.start.add(const Duration(days: 3));
-    final monthName = s.monthsFull[thursday.month - 1].toUpperCase();
-    final year = thursday.year;
-
-    // Week range label
-    final startDay = week.start.day;
-    final endDay = week.end.day;
-    final startMonth = s.monthsFull[week.start.month - 1].toLowerCase();
-    final endMonth = s.monthsFull[week.end.month - 1].toLowerCase();
-    final rangeLabel = week.start.month == week.end.month
-        ? s.weekRangeSameMonth(startDay, endDay, startMonth)
-        : '$startDay $startMonth — $endDay $endMonth';
-
-    // Monthly balance for the representative month
-    // Solo hay datos cargados del año activo; una semana cuyo jueves cae en
-    // otro año no debe mostrar el mes homónimo del año actual.
-    final monthData = thursday.year == finance.year
-        ? finance.getMonthData(thursday.month)
-        : MonthData(month: thursday.month, transactions: const []);
-    final monthBalance = monthData.balance;
-    final isPositive = monthBalance >= 0;
-
     final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
+    final income = transactions
+        .where((t) => t.isIncome)
+        .fold(0.0, (a, t) => a + t.amount);
+    final expenses = transactions
+        .where((t) => !t.isIncome)
+        .fold(0.0, (a, t) => a + t.amount);
+    final toPay = transactions
+        .where((t) => !t.isIncome && !t.isPaid)
+        .fold(0.0, (a, t) => a + t.amount);
+    final balance = income - expenses;
+    final isPositive = balance >= 0;
 
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -431,17 +838,20 @@ class _DashboardState extends State<Dashboard> {
         children: [
           Row(
             children: [
-              Text(
-                '${s.balance} — $monthName',
-                style: const TextStyle(color: Colors.white70, fontSize: 13),
+              Expanded(
+                child: Text(
+                  '${s.balance} — ${periodRangeLabel(s, period, type)}',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               _PeriodChip(label: s.period),
             ],
           ),
           const SizedBox(height: 6),
           Text(
-            '${isPositive ? '+' : ''}${fmt.format(monthBalance)}',
+            '${isPositive ? '+' : ''}${fmt.format(balance)}',
             style: TextStyle(
               color: isPositive ? AppColors.mintGreen : AppColors.expenseRed,
               fontSize: 32,
@@ -452,51 +862,39 @@ class _DashboardState extends State<Dashboard> {
           Row(
             children: [
               Text(
-                '$year',
-                style: const TextStyle(color: Colors.white54, fontSize: 13),
+                '${s.periodTypeLabel(type)} · ${s.periodDays(period.days)}',
+                style: const TextStyle(color: Colors.white38, fontSize: 12),
               ),
-              const SizedBox(width: 8),
-              Text(
-                rangeLabel,
-                style: const TextStyle(color: Colors.white38, fontSize: 11),
-              ),
+              if (toPay > 0) ...[
+                const Spacer(),
+                const Icon(
+                  Icons.schedule_rounded,
+                  color: _weekendAmber,
+                  size: 12,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  '${s.toPay}: ${fmt.format(toPay)}',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Row(
             children: [
               _SummaryPill(
                 icon: Icons.arrow_upward_rounded,
                 label: s.income,
-                value: fmt.format(monthData.income),
+                value: fmt.format(income),
                 color: AppColors.incomeGreen,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => MonthTypeDetail(
-                      month: thursday.month,
-                      year: year,
-                      isIncome: true,
-                    ),
-                  ),
-                ),
               ),
               const SizedBox(width: 8),
               _SummaryPill(
                 icon: Icons.arrow_downward_rounded,
                 label: s.expenses,
-                value: fmt.format(monthData.expenses),
+                value: fmt.format(expenses),
                 color: AppColors.expenseRed,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => MonthTypeDetail(
-                      month: thursday.month,
-                      year: year,
-                      isIncome: false,
-                    ),
-                  ),
-                ),
               ),
             ],
           ),
@@ -504,166 +902,378 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
   }
+}
 
-  Widget _buildMonthGrid(FinanceProvider finance) {
-    final now = DateTime.now();
-    return SliverGrid(
-      delegate: SliverChildBuilderDelegate(
-        (context, index) {
-          final monthData = finance.monthsData[index];
-          final isCurrent =
-              monthData.month == now.month && finance.year == now.year;
-          return _MonthCard(
-            monthIndex: index,
-            monthData: monthData,
-            isCurrent: isCurrent,
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => MonthDetail(
-                  month: monthData.month,
-                  year: finance.year,
+// ─── List page (days of the period) ──────────────────────────────────────────
+
+class _ListPage extends StatelessWidget {
+  final Period period;
+  final List<Transaction> transactions;
+  final bool daily;
+
+  const _ListPage({
+    required this.period,
+    required this.transactions,
+    required this.daily,
+  });
+
+  List<Transaction> _of(DateTime d) =>
+      transactions.where((t) => dayOf(t.date) == d).toList();
+
+  @override
+  Widget build(BuildContext context) {
+    final today = dayOf(DateTime.now());
+    final days = period.dayList;
+
+    if (daily) {
+      final d = days.first;
+      final txs = _of(d);
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+        children: [
+          SizedBox(
+            height: 64,
+            child: _DayCard(date: d, transactions: txs, isToday: d == today),
+          ),
+          const SizedBox(height: 8),
+          ...txs.map((t) => _MiniTxRow(transaction: t)),
+        ],
+      );
+    }
+
+    if (days.length <= 7) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 80),
+        child: Column(
+          children: [
+            for (final d in days)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: _DayCard(
+                    date: d,
+                    transactions: _of(d),
+                    isToday: d == today,
+                  ),
                 ),
               ),
-            ),
-          );
-        },
-        childCount: 12,
-      ),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 1.1,
-      ),
-    );
-  }
-
-  Widget _buildWeekPageView(
-    FinanceProvider finance,
-    List<WeekData> weeks,
-    PageController? controller,
-  ) {
-    if (weeks.isEmpty || controller == null) {
-      return Center(
-        child: Text(
-          context.watch<SettingsProvider>().strings.noData,
-          style: TextStyle(color: AppColors.textSecondary),
+          ],
         ),
       );
     }
 
-    return PageView.builder(
-      controller: controller,
-      itemCount: weeks.length,
-      onPageChanged: (i) => setState(() => _currentWeekIndex = i),
-      itemBuilder: (context, index) => _WeekPage(week: weeks[index]),
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+      itemCount: days.length,
+      itemBuilder:
+          (context, i) => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: SizedBox(
+              height: 58,
+              child: _DayCard(
+                date: days[i],
+                transactions: _of(days[i]),
+                isToday: days[i] == today,
+              ),
+            ),
+          ),
     );
   }
 }
 
-// ─── Week month label in app bar ─────────────────────────────────────────────
+class _MiniTxRow extends StatelessWidget {
+  final Transaction transaction;
+  const _MiniTxRow({required this.transaction});
 
-class _WeekMonthLabel extends StatelessWidget {
-  final List<WeekData> weeks;
-  final int currentIndex;
-  final PageController? controller;
-  final void Function(int) onPageChange;
-
-  const _WeekMonthLabel({
-    required this.weeks,
-    required this.currentIndex,
-    required this.controller,
-    required this.onPageChange,
-  });
-
-  String _label(Strings s) {
-    if (weeks.isEmpty) return '';
-    final week = weeks[currentIndex];
-    final thursday = week.start.add(const Duration(days: 3));
-    return '${s.monthsFull[thursday.month - 1]} ${thursday.year}';
+  @override
+  Widget build(BuildContext context) {
+    final t = transaction;
+    final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
+    final color = t.isIncome ? AppColors.incomeGreen : AppColors.expenseRed;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap:
+              () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => DayDetail(date: t.date)),
+              ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(
+                  t.isIncome
+                      ? Icons.arrow_upward_rounded
+                      : Icons.arrow_downward_rounded,
+                  size: 16,
+                  color: color,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    t.description,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                PaidChip(transaction: t),
+                const SizedBox(width: 8),
+                Text(
+                  '${t.isIncome ? '+' : '-'}${fmt.format(t.amount)}',
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
+}
+
+// ─── Calendar page ───────────────────────────────────────────────────────────
+
+class _CalendarPage extends StatelessWidget {
+  final Period period;
+  final List<Transaction> transactions;
+
+  const _CalendarPage({required this.period, required this.transactions});
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<SettingsProvider>().strings;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _ArrowBtn(
-          icon: Icons.chevron_left,
-          onTap: currentIndex > 0
-              ? () {
-                  controller?.previousPage(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeInOut,
-                  );
-                }
-              : null,
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Text(
-            _label(s),
-            style: TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-            ),
+    final today = dayOf(DateTime.now());
+
+    // Desde el lunes de la semana del día 1 del mes donde empieza el periodo,
+    // hasta el domingo de la semana donde termina el mes (o el periodo).
+    final first = DateTime(period.start.year, period.start.month, 1);
+    final monthEnd = DateTime(first.year, first.month + 1, 0);
+    final lastShown = period.end.isAfter(monthEnd) ? period.end : monthEnd;
+    final gridStart = addDays(first, -(first.weekday - 1));
+    final gridEnd = addDays(lastShown, 7 - lastShown.weekday);
+    final total = daysBetween(gridStart, gridEnd) + 1;
+    final rows = total ~/ 7;
+
+    final byDay = <DateTime, List<Transaction>>{};
+    for (final t in transactions) {
+      byDay.putIfAbsent(dayOf(t.date), () => []).add(t);
+    }
+
+    final title =
+        (period.end.month != period.start.month ||
+                period.end.year != period.start.year)
+            ? '${s.monthsFull[period.start.month - 1]} – '
+                '${s.monthsFull[period.end.month - 1]} ${period.end.year}'
+            : '${s.monthsFull[period.start.month - 1]} ${period.start.year}';
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const hPad = 16.0;
+        final cellW = (constraints.maxWidth - hPad * 2) / 7;
+        // Espacio para título, encabezado de días y el botón flotante.
+        final avail = constraints.maxHeight - 28 - 22 - 84;
+        final cellH = (avail / rows).clamp(40.0, cellW * 1.15);
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(hPad, 4, hPad, 84),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: 28,
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              SizedBox(
+                height: 22,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < 7; i++)
+                      SizedBox(
+                        width: cellW,
+                        child: Text(
+                          s.daysShort[i],
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color:
+                                i >= 5
+                                    ? _weekendAmber
+                                    : AppColors.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              for (var r = 0; r < rows; r++)
+                Row(
+                  children: [
+                    for (var c = 0; c < 7; c++)
+                      SizedBox(
+                        width: cellW,
+                        height: cellH,
+                        child: () {
+                          final d = addDays(gridStart, r * 7 + c);
+                          return _CalendarCell(
+                            date: d,
+                            inPeriod: period.contains(d),
+                            isToday: d == today,
+                            transactions: byDay[d] ?? const [],
+                          );
+                        }(),
+                      ),
+                  ],
+                ),
+            ],
           ),
-        ),
-        _ArrowBtn(
-          icon: Icons.chevron_right,
-          onTap: currentIndex < weeks.length - 1
-              ? () {
-                  controller?.nextPage(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeInOut,
-                  );
-                }
-              : null,
-        ),
-      ],
+        );
+      },
     );
   }
 }
 
-// ─── Week page (7 day cards) ─────────────────────────────────────────────────
+class _CalendarCell extends StatelessWidget {
+  final DateTime date;
+  final bool inPeriod;
+  final bool isToday;
+  final List<Transaction> transactions;
 
-class _WeekPage extends StatelessWidget {
-  final WeekData week;
-  const _WeekPage({required this.week});
+  const _CalendarCell({
+    required this.date,
+    required this.inPeriod,
+    required this.isToday,
+    required this.transactions,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
+    if (!inPeriod) {
+      // Fuera del periodo: apagado y sin interacción.
+      return Center(
+        child: Text(
+          '${date.day}',
+          style: TextStyle(
+            color: AppColors.textSecondary.withValues(alpha: 0.25),
+            fontSize: 13,
+          ),
+        ),
+      );
+    }
+
+    final income = transactions
+        .where((t) => t.isIncome)
+        .fold(0.0, (a, t) => a + t.amount);
+    final expenses = transactions
+        .where((t) => !t.isIncome)
+        .fold(0.0, (a, t) => a + t.amount);
+    final net = income - expenses;
+    final hasPending = transactions.any((t) => !t.isPaid);
+    final color =
+        transactions.isEmpty
+            ? _neutralBlue
+            : (net > 0
+                ? AppColors.incomeGreen
+                : (net < 0 ? AppColors.expenseRed : _neutralBlue));
+    final fmt = NumberFormat.compactCurrency(symbol: '\$', decimalDigits: 0);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 80),
-      child: Column(
-        children: List.generate(7, (i) {
-          final date = week.start.add(Duration(days: i));
-          final dayTxs = week.transactions
-              .where(
-                (t) =>
-                    t.date.year == date.year &&
-                    t.date.month == date.month &&
-                    t.date.day == date.day,
-              )
-              .toList();
-          final isToday = date == today;
-          return Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: _DayCard(
-                date: date,
-                transactions: dayTxs,
-                isToday: isToday,
+      padding: const EdgeInsets.all(2),
+      child: Material(
+        color: color.withValues(alpha: transactions.isEmpty ? 0.07 : 0.14),
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap:
+              () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => DayDetail(date: date)),
+              ),
+          // Pulsación larga: agregar directo en ese día.
+          onLongPress:
+              () => AddTransactionSheet.show(
+                context,
+                context.read<FinanceProvider>(),
+                initialDate: date,
+              ),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color:
+                    isToday
+                        ? AppColors.primaryPurple
+                        : color.withValues(alpha: 0.35),
+                width: isToday ? 1.6 : 1,
               ),
             ),
-          );
-        }),
+            child: Stack(
+              children: [
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${date.day}',
+                        style: TextStyle(
+                          color:
+                              isToday
+                                  ? AppColors.mintGreen
+                                  : AppColors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      if (transactions.isNotEmpty)
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: Text(
+                              '${net >= 0 ? '+' : ''}${fmt.format(net)}',
+                              style: TextStyle(
+                                color: color,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (hasPending)
+                  const Positioned(
+                    top: 4,
+                    right: 4,
+                    child: CircleAvatar(
+                      radius: 2.5,
+                      backgroundColor: _weekendAmber,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -717,16 +1327,19 @@ class _DayCard extends StatelessWidget {
     final s = context.watch<SettingsProvider>().strings;
     final fmt = NumberFormat.compactCurrency(symbol: '\$', decimalDigits: 0);
     final dayNameColor =
-        isToday ? AppColors.mintGreen : (isWeekend ? _weekendAmber : AppColors.textSecondary);
+        isToday
+            ? AppColors.mintGreen
+            : (isWeekend ? _weekendAmber : AppColors.textSecondary);
 
     return GestureDetector(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => DayDetail(date: date)),
-      ),
+      onTap:
+          () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => DayDetail(date: date)),
+          ),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         decoration: BoxDecoration(
           color: _bgColor(isToday),
           borderRadius: BorderRadius.circular(12),
@@ -738,46 +1351,53 @@ class _DayCard extends StatelessWidget {
         child: Row(
           children: [
             // Day name + number
+            // FittedBox: en teléfonos chicos (o 7 días en poco alto) se
+            // reduce en vez de desbordarse.
             SizedBox(
-              width: 52,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.daysShort[date.weekday - 1],
-                    style: TextStyle(
-                      color: dayNameColor,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        '${date.day}',
-                        style: TextStyle(
-                          color: isToday ? Colors.white : AppColors.textPrimary,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          height: 1.1,
-                        ),
+              width: 64,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.daysShort[date.weekday - 1],
+                      style: TextStyle(
+                        color: dayNameColor,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(width: 3),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
-                        child: Text(
-                          s.monthsShort[date.month - 1],
+                    ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          '${date.day}',
                           style: TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 10,
+                            color:
+                                isToday ? Colors.white : AppColors.textPrimary,
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            height: 1.1,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                        const SizedBox(width: 3),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: Text(
+                            s.monthsShort[date.month - 1],
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
             const Spacer(),
@@ -787,19 +1407,14 @@ class _DayCard extends StatelessWidget {
                   ? '—'
                   : '${balance >= 0 ? '+' : ''}${fmt.format(balance)}',
               style: TextStyle(
-                color: transactions.isEmpty
-                    ? AppColors.divider
-                    : _balanceColor(),
+                color:
+                    transactions.isEmpty ? AppColors.divider : _balanceColor(),
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
               ),
             ),
             const SizedBox(width: 4),
-            Icon(
-              Icons.chevron_right,
-              color: AppColors.divider,
-              size: 16,
-            ),
+            Icon(Icons.chevron_right, color: AppColors.divider, size: 16),
           ],
         ),
       ),
@@ -844,10 +1459,11 @@ class _PeriodChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const PeriodDetail()),
-      ),
+      onTap:
+          () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const PeriodDetail()),
+          ),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
@@ -858,8 +1474,11 @@ class _PeriodChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.date_range_rounded,
-                color: Colors.white70, size: 13),
+            const Icon(
+              Icons.date_range_rounded,
+              color: Colors.white70,
+              size: 13,
+            ),
             const SizedBox(width: 4),
             Text(
               label,
@@ -943,9 +1562,10 @@ class _ArrowBtn extends StatelessWidget {
         width: 32,
         height: 32,
         decoration: BoxDecoration(
-          color: onTap != null
-              ? AppColors.cardBg
-              : AppColors.cardBg.withValues(alpha: 0.4),
+          color:
+              onTap != null
+                  ? AppColors.cardBg
+                  : AppColors.cardBg.withValues(alpha: 0.4),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Icon(
@@ -991,15 +1611,20 @@ class _SummaryPill extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(label,
-                        style: const TextStyle(
-                            color: Colors.white54, fontSize: 11)),
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 11,
+                      ),
+                    ),
                     Text(
                       value,
                       style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600),
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
@@ -1046,9 +1671,10 @@ class _MonthCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.cardBg,
           borderRadius: BorderRadius.circular(16),
-          border: isCurrent
-              ? Border.all(color: AppColors.primaryPurple, width: 1.5)
-              : null,
+          border:
+              isCurrent
+                  ? Border.all(color: AppColors.primaryPurple, width: 1.5)
+                  : null,
         ),
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -1060,9 +1686,10 @@ class _MonthCard extends StatelessWidget {
                 Text(
                   s.monthsShort[monthIndex],
                   style: TextStyle(
-                    color: isCurrent
-                        ? AppColors.mintGreen
-                        : AppColors.textSecondary,
+                    color:
+                        isCurrent
+                            ? AppColors.mintGreen
+                            : AppColors.textSecondary,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),
@@ -1070,7 +1697,9 @@ class _MonthCard extends StatelessWidget {
                 if (isCurrent)
                   Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 6, vertical: 2),
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.primaryPurple.withValues(alpha: 0.3),
                       borderRadius: BorderRadius.circular(6),
@@ -1078,22 +1707,24 @@ class _MonthCard extends StatelessWidget {
                     child: Text(
                       s.today,
                       style: TextStyle(
-                          color: AppColors.mintGreen,
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold),
+                        color: AppColors.mintGreen,
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
               ],
             ),
             const Spacer(),
             Text(
-              hasData
-                  ? '${isPositive ? '+' : ''}${fmt.format(balance)}'
-                  : '--',
+              hasData ? '${isPositive ? '+' : ''}${fmt.format(balance)}' : '--',
               style: TextStyle(
-                color: hasData
-                    ? (isPositive ? AppColors.incomeGreen : AppColors.expenseRed)
-                    : AppColors.divider,
+                color:
+                    hasData
+                        ? (isPositive
+                            ? AppColors.incomeGreen
+                            : AppColors.expenseRed)
+                        : AppColors.divider,
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
               ),
@@ -1139,8 +1770,9 @@ class _MonthCard extends StatelessWidget {
       child: Stack(
         children: [
           Container(
-              height: 4,
-              color: AppColors.expenseRed.withValues(alpha: 0.3)),
+            height: 4,
+            color: AppColors.expenseRed.withValues(alpha: 0.3),
+          ),
           FractionallySizedBox(
             widthFactor: incomeFraction,
             child: Container(height: 4, color: AppColors.incomeGreen),
@@ -1155,8 +1787,11 @@ class _MiniStat extends StatelessWidget {
   final IconData icon;
   final String value;
   final Color color;
-  const _MiniStat(
-      {required this.icon, required this.value, required this.color});
+  const _MiniStat({
+    required this.icon,
+    required this.value,
+    required this.color,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1165,9 +1800,14 @@ class _MiniStat extends StatelessWidget {
       children: [
         Icon(icon, color: color, size: 11),
         const SizedBox(width: 2),
-        Text(value,
-            style: TextStyle(
-                color: color, fontSize: 11, fontWeight: FontWeight.w500)),
+        Text(
+          value,
+          style: TextStyle(
+            color: color,
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
       ],
     );
   }
