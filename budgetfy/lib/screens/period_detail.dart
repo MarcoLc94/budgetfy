@@ -1,0 +1,718 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../core/app_strings.dart';
+import '../core/app_theme.dart';
+import '../models/transaction.dart';
+import '../providers/finance_provider.dart';
+import '../providers/settings_provider.dart';
+import '../services/database_service.dart';
+import '../widgets/common/add_transaction_sheet.dart';
+import 'day_detail.dart';
+
+const _kStart = 'period_start';
+const _kEnd = 'period_end';
+const _kCarry = 'period_carry';
+
+/// Ingresos vs gastos en un rango de fechas libre (p. ej. del 25 de nov a la
+/// siguiente quincena), con saldo acumulado día a día para ver cuánto dinero
+/// quedará o faltará y en qué momento se llega al punto más bajo.
+class PeriodDetail extends StatefulWidget {
+  const PeriodDetail({super.key});
+
+  @override
+  State<PeriodDetail> createState() => _PeriodDetailState();
+}
+
+class _PeriodDetailState extends State<PeriodDetail> {
+  late DateTime _start;
+  late DateTime _end;
+  bool _carry = false;
+  double _carryAmount = 0;
+  List<Transaction> _txs = [];
+  bool _loading = true;
+  late final FinanceProvider _finance;
+
+  static DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
+
+  @override
+  void initState() {
+    super.initState();
+    final today = _day(DateTime.now());
+    _start = today;
+    _end = today.add(const Duration(days: 14));
+    _finance = context.read<FinanceProvider>();
+    // Si se agrega/edita/borra algo (aquí o en otra pantalla), recalcular.
+    _finance.addListener(_reload);
+    _restoreAndLoad();
+  }
+
+  @override
+  void dispose() {
+    _finance.removeListener(_reload);
+    super.dispose();
+  }
+
+  Future<void> _restoreAndLoad() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final s = DateTime.tryParse(prefs.getString(_kStart) ?? '');
+      final e = DateTime.tryParse(prefs.getString(_kEnd) ?? '');
+      if (s != null && e != null && !e.isBefore(s)) {
+        _start = s;
+        _end = e;
+      }
+      _carry = prefs.getBool(_kCarry) ?? false;
+    } catch (_) {
+      // Sin preferencias guardadas: se usan los valores por defecto.
+    }
+    await _reload();
+  }
+
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kStart, _start.toIso8601String());
+      await prefs.setString(_kEnd, _end.toIso8601String());
+      await prefs.setBool(_kCarry, _carry);
+    } catch (_) {}
+  }
+
+  Future<void> _reload() async {
+    final start = _start;
+    final end = _end;
+    final txs = await DatabaseService.getByRange(start, end);
+    final carry = await DatabaseService.balanceBefore(start);
+    if (!mounted || start != _start || end != _end) return;
+    setState(() {
+      _txs = txs;
+      _carryAmount = carry;
+      _loading = false;
+    });
+  }
+
+  void _setRange(DateTime start, DateTime end) {
+    setState(() {
+      _start = _day(start);
+      _end = _day(end);
+      _loading = true;
+    });
+    _persist();
+    _reload();
+  }
+
+  Future<void> _pickRange() async {
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      initialDateRange: DateTimeRange(start: _start, end: _end),
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: Theme.of(context).colorScheme.copyWith(
+                primary: AppColors.primaryPurple,
+              ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked != null) _setRange(picked.start, picked.end);
+  }
+
+  void _applyPreset(_Preset p) {
+    final today = _day(DateTime.now());
+    final lastDay = DateTime(today.year, today.month + 1, 0);
+    switch (p) {
+      case _Preset.fortnight:
+        if (today.day <= 15) {
+          _setRange(DateTime(today.year, today.month, 1),
+              DateTime(today.year, today.month, 15));
+        } else {
+          _setRange(DateTime(today.year, today.month, 16), lastDay);
+        }
+      case _Preset.monthEnd:
+        _setRange(today, lastDay);
+      case _Preset.next15:
+        _setRange(today, today.add(const Duration(days: 14)));
+      case _Preset.next30:
+        _setRange(today, today.add(const Duration(days: 29)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
+    final s = settings.strings;
+    final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
+
+    final income =
+        _txs.where((t) => t.isIncome).fold(0.0, (a, t) => a + t.amount);
+    final expenses =
+        _txs.where((t) => !t.isIncome).fold(0.0, (a, t) => a + t.amount);
+    final opening = _carry ? _carryAmount : 0.0;
+    final diff = opening + income - expenses;
+
+    // Agrupar por día y calcular el acumulado.
+    final days = <DateTime, List<Transaction>>{};
+    for (final t in _txs) {
+      days.putIfAbsent(_day(t.date), () => []).add(t);
+    }
+    final sortedDays = days.keys.toList()..sort();
+    final running = <DateTime, double>{};
+    var acc = opening;
+    double? lowest;
+    DateTime? lowestDay;
+    for (final d in sortedDays) {
+      for (final t in days[d]!) {
+        acc += t.isIncome ? t.amount : -t.amount;
+      }
+      running[d] = acc;
+      if (lowest == null || acc < lowest) {
+        lowest = acc;
+        lowestDay = d;
+      }
+    }
+
+    final crossesYear = _start.year != _end.year;
+
+    return Scaffold(
+      backgroundColor: AppColors.darkBg,
+      appBar: AppBar(
+        backgroundColor: AppColors.darkBg,
+        leading: IconButton(
+          icon: Icon(Icons.arrow_back_ios_new_rounded,
+              color: AppColors.textPrimary),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Text(
+          s.customPeriod,
+          style: TextStyle(
+            color: AppColors.textPrimary,
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+          ),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+        children: [
+          _RangeSelector(
+            start: _start,
+            end: _end,
+            onTap: _pickRange,
+            onPreset: _applyPreset,
+          ),
+          const SizedBox(height: 12),
+          _buildSummary(s, fmt, income, expenses, diff, lowest, lowestDay),
+          const SizedBox(height: 8),
+          _CarryToggle(
+            value: _carry,
+            label: s.includePrevBalance,
+            subtitle: s.prevBalanceValue(fmt.format(_carryAmount)),
+            onChanged: (v) {
+              setState(() => _carry = v);
+              _persist();
+            },
+          ),
+          if (crossesYear) ...[
+            const SizedBox(height: 8),
+            Text(
+              s.otherYearHint,
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+            ),
+          ],
+          const SizedBox(height: 12),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.only(top: 40),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (sortedDays.isEmpty)
+            _buildEmpty(s)
+          else
+            ...sortedDays.map(
+              (d) => _PeriodDayTile(
+                day: d,
+                transactions: days[d]!,
+                running: running[d]!,
+                onTap: d.year == _finance.year
+                    ? () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => DayDetail(date: d)),
+                        )
+                    : null,
+              ),
+            ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => AddTransactionSheet.show(
+          context,
+          _finance,
+          initialDate: _start,
+        ),
+        backgroundColor: AppColors.primaryPurple,
+        child: const Icon(Icons.add, color: Colors.white),
+      ),
+    );
+  }
+
+  Widget _buildSummary(
+    Strings s,
+    NumberFormat fmt,
+    double income,
+    double expenses,
+    double diff,
+    double? lowest,
+    DateTime? lowestDay,
+  ) {
+    final isPositive = diff > 0;
+    final isNegative = diff < 0;
+    final color = isNegative
+        ? AppColors.expenseRed
+        : (isPositive ? AppColors.mintGreen : Colors.white);
+    final verdict = isNegative
+        ? s.youWillOwe(fmt.format(-diff))
+        : (isPositive ? s.youWillHave(fmt.format(diff)) : s.evenBalance);
+    final days = _end.difference(_start).inDays + 1;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            AppColors.primaryPurple.withValues(alpha: 0.8),
+            AppColors.primaryPurple.withValues(alpha: 0.4),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                s.difference,
+                style: const TextStyle(color: Colors.white70, fontSize: 13),
+              ),
+              const Spacer(),
+              Text(
+                s.periodDays(days),
+                style: const TextStyle(color: Colors.white38, fontSize: 12),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${isPositive ? '+' : ''}${fmt.format(diff)}',
+            style: TextStyle(
+              color: color,
+              fontSize: 32,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            verdict,
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+          if (lowest != null && lowest < 0 && lowestDay != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(Icons.trending_down_rounded,
+                    color: AppColors.expenseRed, size: 14),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    s.lowestPoint(
+                      fmt.format(lowest),
+                      '${lowestDay.day} ${s.monthsShort[lowestDay.month - 1].toLowerCase()}',
+                    ),
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              _Pill(
+                icon: Icons.arrow_upward_rounded,
+                label: s.income,
+                value: fmt.format(income),
+                color: AppColors.incomeGreen,
+              ),
+              const SizedBox(width: 8),
+              _Pill(
+                icon: Icons.arrow_downward_rounded,
+                label: s.expenses,
+                value: fmt.format(expenses),
+                color: AppColors.expenseRed,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmpty(Strings s) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 40),
+      child: Column(
+        children: [
+          Icon(Icons.event_note_outlined, size: 52, color: AppColors.divider),
+          const SizedBox(height: 12),
+          Text(
+            s.noMovementsInPeriod,
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 15),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+enum _Preset { fortnight, monthEnd, next15, next30 }
+
+// ─── Range selector ───────────────────────────────────────────────────────────
+
+class _RangeSelector extends StatelessWidget {
+  final DateTime start;
+  final DateTime end;
+  final VoidCallback onTap;
+  final void Function(_Preset) onPreset;
+
+  const _RangeSelector({
+    required this.start,
+    required this.end,
+    required this.onTap,
+    required this.onPreset,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<SettingsProvider>().strings;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Material(
+          color: AppColors.cardBg,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: onTap,
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(Icons.date_range_rounded,
+                      color: AppColors.lightPurple, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${s.longDate(start)}  →  ${s.longDate(end)}',
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          s.changeDates,
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.edit_calendar_outlined,
+                      color: AppColors.textSecondary, size: 18),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _PresetChip(
+                  label: s.thisFortnight,
+                  onTap: () => onPreset(_Preset.fortnight)),
+              _PresetChip(
+                  label: s.untilMonthEnd,
+                  onTap: () => onPreset(_Preset.monthEnd)),
+              _PresetChip(
+                  label: s.next15Days, onTap: () => onPreset(_Preset.next15)),
+              _PresetChip(
+                  label: s.next30Days, onTap: () => onPreset(_Preset.next30)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PresetChip extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+  const _PresetChip({required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: AppColors.cardBg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.divider),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Carry-over toggle ────────────────────────────────────────────────────────
+
+class _CarryToggle extends StatelessWidget {
+  final bool value;
+  final String label;
+  final String subtitle;
+  final void Function(bool) onChanged;
+
+  const _CarryToggle({
+    required this.value,
+    required this.label,
+    required this.subtitle,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.cardBg,
+      borderRadius: BorderRadius.circular(12),
+      child: SwitchListTile(
+        value: value,
+        onChanged: onChanged,
+        dense: true,
+        activeThumbColor: AppColors.mintGreen,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Text(
+          label,
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Summary pill ─────────────────────────────────────────────────────────────
+
+class _Pill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+  const _Pill({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.black26,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: color, size: 16),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label,
+                      style:
+                          const TextStyle(color: Colors.white54, fontSize: 11)),
+                  Text(
+                    value,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Day tile with running balance ────────────────────────────────────────────
+
+class _PeriodDayTile extends StatelessWidget {
+  final DateTime day;
+  final List<Transaction> transactions;
+  final double running;
+  final VoidCallback? onTap;
+
+  const _PeriodDayTile({
+    required this.day,
+    required this.transactions,
+    required this.running,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<SettingsProvider>().strings;
+    final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
+    final net = transactions.fold(
+        0.0, (a, t) => a + (t.isIncome ? t.amount : -t.amount));
+    final netColor = net >= 0 ? AppColors.incomeGreen : AppColors.expenseRed;
+    final runColor =
+        running >= 0 ? AppColors.textPrimary : AppColors.expenseRed;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '${s.daysShort[day.weekday - 1]}, ${day.day} '
+                      '${s.monthsShort[day.month - 1].toLowerCase()}',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${net >= 0 ? '+' : ''}${fmt.format(net)}',
+                      style: TextStyle(
+                        color: netColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ...transactions.map(
+                  (t) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        Icon(
+                          t.isIncome
+                              ? Icons.arrow_upward_rounded
+                              : Icons.arrow_downward_rounded,
+                          size: 14,
+                          color: t.isIncome
+                              ? AppColors.incomeGreen
+                              : AppColors.expenseRed,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            t.description,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${t.isIncome ? '+' : '-'}${fmt.format(t.amount)}',
+                          style: TextStyle(
+                            color: t.isIncome
+                                ? AppColors.incomeGreen
+                                : AppColors.expenseRed,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Divider(color: AppColors.divider, height: 14),
+                Row(
+                  children: [
+                    Text(
+                      s.runningBalance,
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      fmt.format(running),
+                      style: TextStyle(
+                        color: runColor,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

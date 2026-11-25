@@ -24,12 +24,14 @@ class AddTransactionSheet extends StatefulWidget {
   final FinanceProvider provider;
   final DateTime? initialDate;
   final Transaction? initialTransaction;
+  final bool initialIsIncome;
 
   const AddTransactionSheet({
     super.key,
     required this.provider,
     this.initialDate,
     this.initialTransaction,
+    this.initialIsIncome = false,
   });
 
   static Future<void> show(
@@ -37,6 +39,7 @@ class AddTransactionSheet extends StatefulWidget {
     FinanceProvider provider, {
     DateTime? initialDate,
     Transaction? initialTransaction,
+    bool initialIsIncome = false,
   }) async {
     await showModalBottomSheet(
       context: context,
@@ -46,6 +49,7 @@ class AddTransactionSheet extends StatefulWidget {
         provider: provider,
         initialDate: initialDate,
         initialTransaction: initialTransaction,
+        initialIsIncome: initialIsIncome,
       ),
     );
   }
@@ -86,6 +90,9 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       _intervalController.text = t.recurringIntervalDays.toString();
     } else {
       _selectedDate = widget.initialDate ?? DateTime.now();
+      _isIncome = widget.initialIsIncome;
+      _selectedCategory =
+          _isIncome ? _incomeCategories.first : _expenseCategories.first;
     }
   }
 
@@ -108,9 +115,11 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
       context: context,
+      // showDatePicker lanza una aserción si initialDate queda fuera del
+      // rango; el selector de año del dashboard permite cualquier año.
       initialDate: _selectedDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
       builder: (context, child) => Theme(
         data: Theme.of(context).copyWith(
           colorScheme: ColorScheme.dark(
@@ -140,6 +149,23 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
 
     setState(() => _saving = true);
 
+    try {
+      await _persist(desc, amount);
+    } catch (e) {
+      debugPrint('Error guardando movimiento: $e');
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e')),
+        );
+      }
+      return;
+    }
+
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _persist(String desc, double amount) async {
     if (_isEditMode) {
       await widget.provider.update(
         widget.initialTransaction!.copyWith(
@@ -165,8 +191,6 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
         ),
       );
     }
-
-    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _confirmDelete() async {

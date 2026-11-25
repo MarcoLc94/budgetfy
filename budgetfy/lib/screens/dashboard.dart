@@ -10,6 +10,7 @@ import '../widgets/common/add_transaction_sheet.dart';
 import 'day_detail.dart';
 import 'month_detail.dart';
 import 'month_type_detail.dart';
+import 'period_detail.dart';
 import 'profile.dart';
 import 'recurring_list.dart';
 import 'settings.dart';
@@ -68,10 +69,23 @@ class _DashboardState extends State<Dashboard> {
   }
 
   void _toggleView() {
+    // Al desmontarse un PageView, su controller vuelve a initialPage cuando se
+    // reengancha; recreamos los controllers en la página que muestra el
+    // estado para que puntos/etiquetas no queden desincronizados.
+    final oldSummary = _summaryController;
+    final oldWeek = _weekController;
     setState(() {
       _viewMode = _viewMode == _ViewMode.monthly
           ? _ViewMode.weekly
           : _ViewMode.monthly;
+      _summaryController = PageController(initialPage: _summaryMonth - 1);
+      if (oldWeek != null) {
+        _weekController = PageController(initialPage: _currentWeekIndex);
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      oldSummary.dispose();
+      if (oldWeek != null && oldWeek != _weekController) oldWeek.dispose();
     });
   }
 
@@ -291,8 +305,7 @@ class _DashboardState extends State<Dashboard> {
                               color: Colors.white70, fontSize: 13),
                         ),
                         const Spacer(),
-                        const Icon(Icons.swipe_outlined,
-                            color: Colors.white30, size: 14),
+                        _PeriodChip(label: s.period),
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -342,7 +355,7 @@ class _DashboardState extends State<Dashboard> {
                         _SummaryPill(
                           icon: Icons.arrow_downward_rounded,
                           label: s.expenses,
-                          value: fmt.format(monthData.spending),
+                          value: fmt.format(monthData.expenses),
                           color: AppColors.expenseRed,
                           onTap: () => Navigator.push(
                             context,
@@ -351,25 +364,6 @@ class _DashboardState extends State<Dashboard> {
                                 month: month,
                                 year: finance.year,
                                 isIncome: false,
-                                excludeCategory: kSavingsCategory,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        _SummaryPill(
-                          icon: Icons.savings_outlined,
-                          label: s.savings,
-                          value: fmt.format(monthData.savings),
-                          color: AppColors.savingsBlue,
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => MonthTypeDetail(
-                                month: month,
-                                year: finance.year,
-                                isIncome: false,
-                                category: kSavingsCategory,
                               ),
                             ),
                           ),
@@ -408,7 +402,11 @@ class _DashboardState extends State<Dashboard> {
         : '$startDay $startMonth — $endDay $endMonth';
 
     // Monthly balance for the representative month
-    final monthData = finance.getMonthData(thursday.month);
+    // Solo hay datos cargados del año activo; una semana cuyo jueves cae en
+    // otro año no debe mostrar el mes homónimo del año actual.
+    final monthData = thursday.year == finance.year
+        ? finance.getMonthData(thursday.month)
+        : MonthData(month: thursday.month, transactions: const []);
     final monthBalance = monthData.balance;
     final isPositive = monthBalance >= 0;
 
@@ -438,11 +436,7 @@ class _DashboardState extends State<Dashboard> {
                 style: const TextStyle(color: Colors.white70, fontSize: 13),
               ),
               const Spacer(),
-              const Icon(
-                Icons.calendar_view_week_outlined,
-                color: Colors.white30,
-                size: 14,
-              ),
+              _PeriodChip(label: s.period),
             ],
           ),
           const SizedBox(height: 6),
@@ -491,7 +485,7 @@ class _DashboardState extends State<Dashboard> {
               _SummaryPill(
                 icon: Icons.arrow_downward_rounded,
                 label: s.expenses,
-                value: fmt.format(monthData.spending),
+                value: fmt.format(monthData.expenses),
                 color: AppColors.expenseRed,
                 onTap: () => Navigator.push(
                   context,
@@ -500,25 +494,6 @@ class _DashboardState extends State<Dashboard> {
                       month: thursday.month,
                       year: year,
                       isIncome: false,
-                      excludeCategory: kSavingsCategory,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              _SummaryPill(
-                icon: Icons.savings_outlined,
-                label: '${s.savings} (${settings.currency})',
-                value: fmt.format(monthData.savings),
-                color: AppColors.savingsBlue,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => MonthTypeDetail(
-                      month: thursday.month,
-                      year: year,
-                      isIncome: false,
-                      category: kSavingsCategory,
                     ),
                   ),
                 ),
@@ -860,6 +835,46 @@ class _MonthDots extends StatelessWidget {
 }
 
 // ─── Shared widgets ───────────────────────────────────────────────────────────
+
+/// Acceso al periodo personalizado desde la tarjeta de balance.
+class _PeriodChip extends StatelessWidget {
+  final String label;
+  const _PeriodChip({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const PeriodDetail()),
+      ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: Colors.black26,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white24),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.date_range_rounded,
+                color: Colors.white70, size: 13),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _YearSelector extends StatelessWidget {
   final FinanceProvider finance;

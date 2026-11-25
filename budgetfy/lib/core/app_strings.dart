@@ -127,6 +127,38 @@ class Strings {
       ? 'No ${type.toLowerCase()} registered this month'
       : 'No hay ${type.toLowerCase()} registrados este mes';
 
+  // ── Custom period ──
+  String get period => isEn ? 'Period' : 'Periodo';
+  String get customPeriod => isEn ? 'Custom period' : 'Periodo personalizado';
+  String get changeDates => isEn ? 'Change dates' : 'Cambiar fechas';
+  String get thisFortnight => isEn ? 'This fortnight' : 'Esta quincena';
+  String get untilMonthEnd => isEn ? 'Until month end' : 'Hasta fin de mes';
+  String get next15Days => isEn ? 'Next 15 days' : 'Próximos 15 días';
+  String get next30Days => isEn ? 'Next 30 days' : 'Próximos 30 días';
+  String get difference => isEn ? 'Difference' : 'Diferencia';
+  String get includePrevBalance =>
+      isEn ? 'Include what I carry from before' : 'Sumar lo que traigo de antes';
+  String prevBalanceValue(String v) =>
+      isEn ? 'Balance before the period: $v' : 'Saldo antes del periodo: $v';
+  String youWillHave(String v) =>
+      isEn ? 'You will have $v left' : 'Te quedarán $v';
+  String youWillOwe(String v) =>
+      isEn ? 'You will be short $v' : 'Te faltarán $v';
+  String get evenBalance =>
+      isEn ? 'Income and expenses are even' : 'Ingresos y gastos quedan parejos';
+  String lowestPoint(String v, String date) => isEn
+      ? 'Lowest point: $v on $date'
+      : 'Punto más bajo: $v el $date';
+  String get runningBalance => isEn ? 'Running' : 'Acumulado';
+  String periodDays(int n) =>
+      isEn ? '$n ${n == 1 ? 'day' : 'days'}' : '$n ${n == 1 ? 'día' : 'días'}';
+  String get noMovementsInPeriod => isEn
+      ? 'No movements in this period'
+      : 'No hay movimientos en este periodo';
+  String get otherYearHint => isEn
+      ? 'Recurring movements are only generated within the year they were created'
+      : 'Los recurrentes solo se generan dentro del año en que se crearon';
+
   // ── Recurring ──
   String get recurring => isEn ? 'Recurring' : 'Recurrentes';
   String get noRecurring =>

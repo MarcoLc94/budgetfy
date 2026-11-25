@@ -123,11 +123,16 @@ class FinanceProvider extends ChangeNotifier {
     _isLoading = true;
     _year = year;
     notifyListeners();
+    List<Transaction> loaded;
     try {
-      _transactions = List<Transaction>.from(await DatabaseService.getByYear(year));
-    } catch (_) {
-      _transactions = [];
+      loaded = List<Transaction>.from(await DatabaseService.getByYear(year));
+    } catch (e) {
+      debugPrint('loadYear($year) falló: $e');
+      loaded = [];
     }
+    // Si el usuario cambió de año mientras cargaba, descartar este resultado.
+    if (year != _year) return;
+    _transactions = loaded;
     _isLoading = false;
     notifyListeners();
   }
@@ -136,11 +141,10 @@ class FinanceProvider extends ChangeNotifier {
     if (t.isRecurring) {
       final groupId =
           t.recurringGroupId ?? DatabaseService.newRecurringGroupId();
-      for (final date in _recurringDates(t)) {
-        await DatabaseService.insertTransaction(
+      await DatabaseService.insertTransactions([
+        for (final date in _recurringDates(t))
           t.copyWith(date: date, recurringGroupId: groupId),
-        );
-      }
+      ]);
     } else {
       await DatabaseService.insertTransaction(t);
     }
@@ -172,8 +176,9 @@ class FinanceProvider extends ChangeNotifier {
         return dates;
 
       case RecurringType.monthly:
-        return List.generate(12, (i) {
-          final month = i + 1;
+        // Solo desde el mes de inicio en adelante (no rellenar meses pasados).
+        return List.generate(13 - t.date.month, (i) {
+          final month = t.date.month + i;
           final lastDay = DateTime(year, month + 1, 0).day;
           final day = t.date.day.clamp(1, lastDay);
           return DateTime(year, month, day);
@@ -196,12 +201,21 @@ class FinanceProvider extends ChangeNotifier {
     await loadYear(_year);
   }
 
+  // Se quita de memoria y se notifica ANTES de tocar la BD: un Dismissible
+  // exige que el elemento desaparezca del árbol en el mismo frame del swipe;
+  // si esperamos a la BD, Flutter lanza "A dismissed Dismissible widget is
+  // still part of the tree".
   Future<void> delete(int id) async {
+    _transactions.removeWhere((t) => t.id == id);
+    notifyListeners();
     await DatabaseService.deleteTransaction(id);
     await loadYear(_year);
   }
 
   Future<void> deleteMany(List<int> ids) async {
+    final idSet = ids.toSet();
+    _transactions.removeWhere((t) => idSet.contains(t.id));
+    notifyListeners();
     await DatabaseService.deleteTransactions(ids);
     await loadYear(_year);
   }

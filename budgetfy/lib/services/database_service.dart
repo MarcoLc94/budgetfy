@@ -89,6 +89,18 @@ class DatabaseService {
     await db.insert('transactions', t.toMap());
   }
 
+  /// Inserta varias filas en una sola transacción (series recurrentes: un
+  /// diario puede generar ~365 filas).
+  static Future<void> insertTransactions(List<Transaction> txs) async {
+    if (txs.isEmpty) return;
+    final db = await _database;
+    final batch = db.batch();
+    for (final t in txs) {
+      batch.insert('transactions', t.toMap());
+    }
+    await batch.commit(noResult: true);
+  }
+
   static Future<void> updateTransaction(Transaction t) async {
     final db = await _database;
     await db.update(
@@ -111,6 +123,37 @@ class DatabaseService {
       orderBy: 'date DESC',
     );
     return rows.map(Transaction.fromMap).toList();
+  }
+
+  /// Movimientos entre [start] y [end] (ambos días incluidos), del más
+  /// antiguo al más reciente. Puede cruzar de año.
+  static Future<List<Transaction>> getByRange(
+    DateTime start,
+    DateTime end,
+  ) async {
+    final db = await _database;
+    final from = DateTime(start.year, start.month, start.day);
+    final to = DateTime(end.year, end.month, end.day + 1);
+    final rows = await db.query(
+      'transactions',
+      where: 'date >= ? AND date < ?',
+      whereArgs: [from.toIso8601String(), to.toIso8601String()],
+      orderBy: 'date ASC',
+    );
+    return rows.map(Transaction.fromMap).toList();
+  }
+
+  /// Ingresos menos egresos de todo lo registrado antes de [date]
+  /// (lo que "traes" al iniciar un periodo).
+  static Future<double> balanceBefore(DateTime date) async {
+    final db = await _database;
+    final from = DateTime(date.year, date.month, date.day);
+    final rows = await db.rawQuery(
+      'SELECT COALESCE(SUM(CASE WHEN is_income = 1 THEN amount ELSE -amount END), 0) AS b '
+      'FROM transactions WHERE date < ?',
+      [from.toIso8601String()],
+    );
+    return (rows.first['b'] as num?)?.toDouble() ?? 0;
   }
 
   static Future<void> deleteTransaction(int id) async {

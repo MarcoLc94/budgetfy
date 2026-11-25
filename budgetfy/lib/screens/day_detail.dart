@@ -163,6 +163,7 @@ class _DayDetailState extends State<DayDetail> {
                     context,
                     finance,
                     initialDate: date,
+                    initialIsIncome: _showIncome,
                   ),
                   backgroundColor: _showIncome
                       ? AppColors.incomeGreen
