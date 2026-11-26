@@ -785,11 +785,15 @@ class _DashboardState extends State<Dashboard> {
                                     size: 12,
                                   ),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    '${s.annual}: ${isYearPositive ? '+' : ''}${fmt.format(yearBalance)} ${settings.currency}',
-                                    style: const TextStyle(
-                                      color: Colors.white38,
-                                      fontSize: 12,
+                                  Flexible(
+                                    child: Text(
+                                      '${s.annual}: ${isYearPositive ? '+' : ''}${fmt.format(yearBalance)} ${settings.currency}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white38,
+                                        fontSize: 12,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -798,7 +802,7 @@ class _DashboardState extends State<Dashboard> {
                           ),
                         ),
                         const SizedBox(width: 10),
-                        const AvatarBust(size: 60),
+                        const AvatarBust(size: 69),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -1176,7 +1180,7 @@ class _PeriodSummaryCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              const AvatarBust(size: 60),
+              const AvatarBust(size: 69),
             ],
           ),
           const SizedBox(height: 14),

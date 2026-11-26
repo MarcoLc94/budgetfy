@@ -13,6 +13,7 @@ import '../providers/finance_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/database_service.dart';
 import '../avatar/avatar_gender.dart';
+import '../debug/avatar_lab.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -123,6 +124,19 @@ class SettingsScreen extends StatelessWidget {
                   onTap: () => settings.setAvatarGender(AvatarGender.male),
                 ),
               ],
+            ),
+          ),
+          // Herramienta de diagnóstico del render 3D (temporal).
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              icon: const Icon(Icons.biotech_outlined, size: 16),
+              label: const Text('Diagnóstico 3D'),
+              onPressed:
+                  () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const AvatarLab()),
+                  ),
             ),
           ),
           _SettingSection(

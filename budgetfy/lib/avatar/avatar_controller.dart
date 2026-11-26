@@ -78,7 +78,7 @@ class AvatarController extends ChangeNotifier {
       } else {
         debugPrint('Avatar ${gender.name}: no trae la animación $idleClip');
       }
-      _camera = _portraitCamera(node);
+      _camera = portraitCameraFor(node);
       _setStatus(AvatarStatus.ready);
     } catch (e, st) {
       if (_isStale(seq)) return;
@@ -99,7 +99,11 @@ class AvatarController extends ChangeNotifier {
 
   bool _isStale(int seq) => _disposed || seq != _seq;
 
-  Scene _createScene() {
+  Scene _createScene() => createAvatarScene();
+
+  /// Escena con la luz y el fondo del avatar (también la usa el laboratorio
+  /// de diagnóstico para renderizar igual que la app).
+  static Scene createAvatarScene() {
     final scene = Scene();
     // Fondo transparente: sin skybox, solo el personaje sobre la card.
     scene.skybox = null;
@@ -116,7 +120,7 @@ class AvatarController extends ChangeNotifier {
   /// `Camera_Portrait` del GLB y abre el campo de visión para que entren la
   /// cabeza completa (con margen) y los hombros. La cámara original es 16:9
   /// y, recortada a cuadrado, cortaba la parte alta de la cabeza.
-  static PerspectiveCamera _portraitCamera(Node model) {
+  static PerspectiveCamera portraitCameraFor(Node model) {
     final camNode = model.getChildByName(portraitCameraNode);
     final eye =
         camNode?.globalTransform.getTranslation() ??
