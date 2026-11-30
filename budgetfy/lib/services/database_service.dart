@@ -358,12 +358,16 @@ class DatabaseService {
   }
 
   /// Ingresos menos egresos de todo lo registrado antes de [date]
-  /// (lo que "traes" al iniciar un periodo).
-  static Future<double> balanceBefore(DateTime date) async {
+  /// (lo que "traes" al iniciar un periodo). Con [paidOnly] solo cuenta lo
+  /// ya recibido y pagado.
+  static Future<double> balanceBefore(
+    DateTime date, {
+    bool paidOnly = false,
+  }) async {
     final db = await _database;
     final rows = await db.rawQuery(
       'SELECT COALESCE(SUM(CASE WHEN is_income = 1 THEN amount ELSE -amount END), 0) AS b '
-      'FROM transactions WHERE date < ?',
+      'FROM transactions WHERE date < ?${paidOnly ? ' AND is_paid = 1' : ''}',
       [_day(date)],
     );
     return (rows.first['b'] as num?)?.toDouble() ?? 0;

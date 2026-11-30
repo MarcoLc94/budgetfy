@@ -248,6 +248,23 @@ class Strings {
   String lowestPoint(String v, String date) =>
       isEn ? 'Lowest point: $v on $date' : 'Punto más bajo: $v el $date';
   String get runningBalance => isEn ? 'Running' : 'Acumulado';
+  String get balanceExpected => isEn ? 'Expected' : 'Esperado';
+  String get balanceReal => isEn ? 'Real' : 'Real';
+  String realHave(String v) =>
+      isEn ? 'You actually have $v' : 'Llevas $v a favor';
+  String realOwe(String v) => isEn ? 'You are $v short so far' : 'Vas $v abajo';
+  String get realEven =>
+      isEn
+          ? 'Paid and received are even'
+          : 'Lo pagado y lo recibido van parejos';
+  String expectedValue(String v) =>
+      isEn ? 'Expected at the end: $v' : 'Esperado al final: $v';
+  String realValue(String v) =>
+      isEn ? 'Real so far: $v' : 'Real hasta ahora: $v';
+  String get realHint =>
+      isEn
+          ? 'Only what was already received and paid'
+          : 'Solo lo que ya se recibió y ya se pagó';
   String periodDays(int n) =>
       isEn ? '$n ${n == 1 ? 'day' : 'days'}' : '$n ${n == 1 ? 'día' : 'días'}';
   String get noMovementsInPeriod =>

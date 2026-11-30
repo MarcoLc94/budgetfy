@@ -17,6 +17,7 @@ class SettingsProvider extends ChangeNotifier {
   static const _kCustomStart = 'period_start';
   static const _kCustomEnd = 'period_end';
   static const _kPeriodCarry = 'period_carry';
+  static const _kPeriodReal = 'period_real';
   static const _kAvatarGender = 'avatar_gender';
 
   SharedPreferences? _prefs;
@@ -30,6 +31,7 @@ class SettingsProvider extends ChangeNotifier {
   DateTime? _biweeklyAnchor;
   Period? _customRange;
   bool _periodCarry = false;
+  bool _periodReal = false;
   AvatarGender _avatarGender = AvatarGender.female;
 
   String get alias => _alias;
@@ -41,6 +43,9 @@ class SettingsProvider extends ChangeNotifier {
   DateTime? get biweeklyAnchor => _biweeklyAnchor;
   Period? get customRange => _customRange;
   bool get periodCarry => _periodCarry;
+
+  /// Balance del periodo: real (solo lo pagado/recibido) o esperado (todo).
+  bool get periodReal => _periodReal;
   AvatarGender get avatarGender => _avatarGender;
 
   PeriodConfig get periodConfig => PeriodConfig(
@@ -74,6 +79,7 @@ class SettingsProvider extends ChangeNotifier {
     _customRange =
         (cs != null && ce != null && !ce.isBefore(cs)) ? Period(cs, ce) : null;
     _periodCarry = _prefs!.getBool(_kPeriodCarry) ?? false;
+    _periodReal = _prefs!.getBool(_kPeriodReal) ?? false;
     _avatarGender = AvatarGender.values.firstWhere(
       (g) => g.name == _prefs!.getString(_kAvatarGender),
       orElse: () => AvatarGender.female,
@@ -137,6 +143,12 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> setAvatarGender(AvatarGender value) async {
     _avatarGender = value;
     await _prefs?.setString(_kAvatarGender, value.name);
+    notifyListeners();
+  }
+
+  Future<void> setPeriodReal(bool value) async {
+    _periodReal = value;
+    await _prefs?.setBool(_kPeriodReal, value);
     notifyListeners();
   }
 

@@ -35,6 +35,10 @@ class _PeriodDetailState extends State<PeriodDetail> {
   late DateTime _end;
   bool _carry = false;
   double _carryAmount = 0;
+  double _carryReal = 0;
+
+  /// Balance real (solo pagado/recibido) o esperado (todo).
+  bool _real = false;
   List<Transaction> _txs = [];
   bool _loading = true;
   late final FinanceProvider _finance;
@@ -67,6 +71,7 @@ class _PeriodDetailState extends State<PeriodDetail> {
       _end = saved.end;
     }
     _carry = settings.periodCarry;
+    _real = settings.periodReal;
     await _reload();
   }
 
@@ -86,10 +91,15 @@ class _PeriodDetailState extends State<PeriodDetail> {
     await DatabaseService.ensureRecurringForRange(start, end);
     final txs = await DatabaseService.getByRange(start, end);
     final carry = await DatabaseService.balanceBefore(start);
+    final carryReal = await DatabaseService.balanceBefore(
+      start,
+      paidOnly: true,
+    );
     if (!mounted || start != _start || end != _end) return;
     setState(() {
       _txs = txs;
       _carryAmount = carry;
+      _carryReal = carryReal;
       _loading = false;
     });
   }
@@ -151,10 +161,14 @@ class _PeriodDetailState extends State<PeriodDetail> {
     final s = settings.strings;
     final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
 
-    final income = _txs
+    double net(Iterable<Transaction> txs) =>
+        txs.fold(0.0, (a, t) => a + (t.isIncome ? t.amount : -t.amount));
+    // En modo real solo cuenta lo ya recibido y pagado.
+    final counted = _real ? _txs.where((t) => t.isPaid).toList() : _txs;
+    final income = counted
         .where((t) => t.isIncome)
         .fold(0.0, (a, t) => a + t.amount);
-    final expenses = _txs
+    final expenses = counted
         .where((t) => !t.isIncome)
         .fold(0.0, (a, t) => a + t.amount);
     final toPay = _txs
@@ -163,8 +177,14 @@ class _PeriodDetailState extends State<PeriodDetail> {
     final toCollect = _txs
         .where((t) => t.isIncome && !t.isPaid)
         .fold(0.0, (a, t) => a + t.amount);
-    final opening = _carry ? _carryAmount : 0.0;
+    final carryAmount = _real ? _carryReal : _carryAmount;
+    final opening = _carry ? carryAmount : 0.0;
     final diff = opening + income - expenses;
+    // El otro balance, como referencia bajo la cifra principal.
+    final otherDiff =
+        _real
+            ? (_carry ? _carryAmount : 0.0) + net(_txs)
+            : (_carry ? _carryReal : 0.0) + net(_txs.where((t) => t.isPaid));
 
     // Agrupar por día y calcular el acumulado.
     final days = <DateTime, List<Transaction>>{};
@@ -178,6 +198,7 @@ class _PeriodDetailState extends State<PeriodDetail> {
     DateTime? lowestDay;
     for (final d in sortedDays) {
       for (final t in days[d]!) {
+        if (_real && !t.isPaid) continue;
         acc += t.isIncome ? t.amount : -t.amount;
       }
       running[d] = acc;
@@ -229,12 +250,13 @@ class _PeriodDetailState extends State<PeriodDetail> {
             lowestDay,
             toPay,
             toCollect,
+            otherDiff,
           ),
           const SizedBox(height: 8),
           _CarryToggle(
             value: _carry,
             label: s.includePrevBalance,
-            subtitle: s.prevBalanceValue(fmt.format(_carryAmount)),
+            subtitle: s.prevBalanceValue(fmt.format(carryAmount)),
             onChanged: (v) {
               setState(() => _carry = v);
               _persist();
@@ -254,6 +276,7 @@ class _PeriodDetailState extends State<PeriodDetail> {
                 day: d,
                 transactions: days[d]!,
                 running: running[d]!,
+                realOnly: _real,
                 onTap:
                     d.year == _finance.year
                         ? () => Navigator.push(
@@ -288,6 +311,7 @@ class _PeriodDetailState extends State<PeriodDetail> {
     DateTime? lowestDay,
     double toPay,
     double toCollect,
+    double otherDiff,
   ) {
     final isPositive = diff > 0;
     final isNegative = diff < 0;
@@ -296,9 +320,15 @@ class _PeriodDetailState extends State<PeriodDetail> {
             ? AppColors.expenseRed
             : (isPositive ? AppColors.mintGreen : Colors.white);
     final verdict =
-        isNegative
-            ? s.youWillOwe(fmt.format(-diff))
-            : (isPositive ? s.youWillHave(fmt.format(diff)) : s.evenBalance);
+        _real
+            ? (isNegative
+                ? s.realOwe(fmt.format(-diff))
+                : (isPositive ? s.realHave(fmt.format(diff)) : s.realEven))
+            : (isNegative
+                ? s.youWillOwe(fmt.format(-diff))
+                : (isPositive
+                    ? s.youWillHave(fmt.format(diff))
+                    : s.evenBalance));
     final days = _end.difference(_start).inDays + 1;
 
     return Container(
@@ -319,16 +349,31 @@ class _PeriodDetailState extends State<PeriodDetail> {
         children: [
           Row(
             children: [
-              Text(
-                s.difference,
-                style: const TextStyle(color: Colors.white70, fontSize: 13),
+              _BalanceModeToggle(
+                real: _real,
+                expectedLabel: s.balanceExpected,
+                realLabel: s.balanceReal,
+                onChanged: (v) {
+                  setState(() => _real = v);
+                  context.read<SettingsProvider>().setPeriodReal(v);
+                },
               ),
-              const Spacer(),
-              Text(
-                s.periodDays(days),
-                style: const TextStyle(color: Colors.white38, fontSize: 12),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  s.periodDays(days),
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white38, fontSize: 12),
+                ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _real ? s.realHint : s.difference,
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
           ),
           const SizedBox(height: 6),
           Text(
@@ -343,6 +388,13 @@ class _PeriodDetailState extends State<PeriodDetail> {
           Text(
             verdict,
             style: const TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _real
+                ? s.expectedValue(fmt.format(otherDiff))
+                : s.realValue(fmt.format(otherDiff)),
+            style: const TextStyle(color: Colors.white54, fontSize: 12),
           ),
           if (lowest != null && lowest < 0 && lowestDay != null) ...[
             const SizedBox(height: 6),
@@ -655,21 +707,24 @@ class _PeriodDayTile extends StatelessWidget {
   final double running;
   final VoidCallback? onTap;
 
+  /// Modo real: los pendientes se ven atenuados y no suman.
+  final bool realOnly;
+
   const _PeriodDayTile({
     required this.day,
     required this.transactions,
     required this.running,
     required this.onTap,
+    this.realOnly = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<SettingsProvider>().strings;
     final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
-    final net = transactions.fold(
-      0.0,
-      (a, t) => a + (t.isIncome ? t.amount : -t.amount),
-    );
+    final net = transactions
+        .where((t) => !realOnly || t.isPaid)
+        .fold(0.0, (a, t) => a + (t.isIncome ? t.amount : -t.amount));
     final netColor = net >= 0 ? AppColors.incomeGreen : AppColors.expenseRed;
     final runColor =
         running >= 0 ? AppColors.textPrimary : AppColors.expenseRed;
@@ -713,42 +768,48 @@ class _PeriodDayTile extends StatelessWidget {
                 ...transactions.map(
                   (t) => Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(
-                      children: [
-                        Icon(
-                          t.isIncome
-                              ? Icons.arrow_upward_rounded
-                              : Icons.arrow_downward_rounded,
-                          size: 14,
-                          color:
-                              t.isIncome
-                                  ? AppColors.incomeGreen
-                                  : AppColors.expenseRed,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            t.description,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: AppColors.textPrimary,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                        PaidChip(transaction: t),
-                        const SizedBox(width: 8),
-                        Text(
-                          '${t.isIncome ? '+' : '-'}${fmt.format(t.amount)}',
-                          style: TextStyle(
+                    child: Opacity(
+                      opacity: realOnly && !t.isPaid ? 0.45 : 1,
+                      child: Row(
+                        children: [
+                          Icon(
+                            t.isIncome
+                                ? Icons.arrow_upward_rounded
+                                : Icons.arrow_downward_rounded,
+                            size: 14,
                             color:
                                 t.isIncome
                                     ? AppColors.incomeGreen
                                     : AppColors.expenseRed,
-                            fontSize: 13,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 6),
+                          Expanded(
+                            flex: 3,
+                            child: Text(
+                              t.description,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          // Se encoge (con elipsis) en pantallas angostas.
+                          Flexible(flex: 2, child: PaidChip(transaction: t)),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${t.isIncome ? '+' : '-'}${fmt.format(t.amount)}',
+                            style: TextStyle(
+                              color:
+                                  t.isIncome
+                                      ? AppColors.incomeGreen
+                                      : AppColors.expenseRed,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -777,6 +838,60 @@ class _PeriodDayTile extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Selector Esperado / Real del balance del periodo.
+class _BalanceModeToggle extends StatelessWidget {
+  final bool real;
+  final String expectedLabel;
+  final String realLabel;
+  final ValueChanged<bool> onChanged;
+
+  const _BalanceModeToggle({
+    required this.real,
+    required this.expectedLabel,
+    required this.realLabel,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    Widget option(String label, bool value) {
+      final selected = real == value;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onChanged(value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? AppColors.primaryPurple : Colors.white70,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [option(expectedLabel, false), option(realLabel, true)],
       ),
     );
   }
