@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart' hide Transaction;
 import '../models/concept.dart';
+import '../models/payment_allocation.dart';
 import '../models/recurring_series.dart';
 import '../models/transaction.dart';
 import 'pantry_service.dart';
@@ -81,6 +82,44 @@ class DatabaseService {
     )
   ''';
 
+  /// Pagos con origen: qué ingreso pagó qué gasto. Los triggers mantienen la
+  /// tabla limpia sin tocar cada ruta de borrado: si se borra un movimiento,
+  /// o vuelve a quedar pendiente / por recibir, se quitan sus vínculos.
+  static const _createAllocations = [
+    '''
+    CREATE TABLE IF NOT EXISTS payment_allocations(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      expense_tx_id INTEGER NOT NULL,
+      income_tx_id INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      created_at TEXT NOT NULL
+    )
+    ''',
+    'CREATE INDEX IF NOT EXISTS alloc_expense ON payment_allocations(expense_tx_id)',
+    'CREATE INDEX IF NOT EXISTS alloc_income ON payment_allocations(income_tx_id)',
+    '''
+    CREATE TRIGGER IF NOT EXISTS alloc_tx_deleted AFTER DELETE ON transactions
+    BEGIN
+      DELETE FROM payment_allocations
+      WHERE expense_tx_id = old.id OR income_tx_id = old.id;
+    END
+    ''',
+    '''
+    CREATE TRIGGER IF NOT EXISTS alloc_tx_unpaid AFTER UPDATE OF is_paid ON transactions
+    WHEN new.is_paid = 0
+    BEGIN
+      DELETE FROM payment_allocations
+      WHERE expense_tx_id = new.id OR income_tx_id = new.id;
+    END
+    ''',
+  ];
+
+  static Future<void> _createAllocationTables(DatabaseExecutor db) async {
+    for (final sql in _createAllocations) {
+      await db.execute(sql);
+    }
+  }
+
   /// Nombre del archivo de la BD. Las pruebas usan uno distinto por archivo
   /// para poder correr en paralelo sin pisarse.
   @visibleForTesting
@@ -90,7 +129,7 @@ class DatabaseService {
     final dbPath = join(await getDatabasesPath(), fileName);
     return openDatabase(
       dbPath,
-      version: 10,
+      version: 11,
       onCreate: (db, _) async {
         await db.execute(_createTransactions);
         await db.execute(_createSeries);
@@ -98,6 +137,7 @@ class DatabaseService {
         await db.execute(_createCategories);
         await _seedCategories(db);
         await PantryService.createTables(db);
+        await _createAllocationTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -141,6 +181,10 @@ class DatabaseService {
         if (oldVersion >= 8 && oldVersion < 10) {
           // Despensas ligadas al monto de su fondo.
           await PantryService.migrateToV10(db);
+        }
+        if (oldVersion < 11) {
+          // Pagos con origen (qué ingreso pagó qué deuda).
+          await _createAllocationTables(db);
         }
       },
     );
@@ -292,12 +336,169 @@ class DatabaseService {
 
   static Future<void> updateTransaction(Transaction t) async {
     final db = await _database;
-    await db.update(
+    await db.transaction((txn) async {
+      await txn.update(
+        'transactions',
+        t.toMap(),
+        where: 'id = ?',
+        whereArgs: [t.id],
+      );
+      await _trimAllocations(txn);
+    });
+  }
+
+  // ─── Pagos con origen ──────────────────────────────────────────────────────
+
+  static Future<List<Transaction>> getByIds(Iterable<int> ids) async {
+    final list = ids.toList();
+    if (list.isEmpty) return [];
+    final db = await _database;
+    final rows = await db.query(
       'transactions',
-      t.toMap(),
-      where: 'id = ?',
-      whereArgs: [t.id],
+      where: 'id IN (${List.filled(list.length, '?').join(',')})',
+      whereArgs: list,
     );
+    return rows.map(Transaction.fromMap).toList();
+  }
+
+  static Future<List<PaymentAllocation>> getAllocations() async {
+    final db = await _database;
+    final rows = await db.query('payment_allocations', orderBy: 'id ASC');
+    return rows.map(PaymentAllocation.fromMap).toList();
+  }
+
+  /// Ingresos ya recibidos con dinero libre (más recientes primero). Con
+  /// [forExpense], lo que ese gasto ya tomaba cuenta como libre (se
+  /// reemplaza al volver a elegir).
+  static Future<List<IncomeSource>> incomeSources({int? forExpense}) async {
+    final db = await _database;
+    final rows = await db.rawQuery(
+      '''
+      SELECT t.id, t.description, t.date, t.amount,
+             COALESCE(SUM(a.amount), 0) AS used
+      FROM transactions t
+      LEFT JOIN payment_allocations a
+        ON a.income_tx_id = t.id AND a.expense_tx_id != ?
+      WHERE t.is_income = 1 AND t.is_paid = 1
+      GROUP BY t.id
+      HAVING t.amount - used > 0.004
+      ORDER BY t.date DESC, t.id DESC
+    ''',
+      [forExpense ?? -1],
+    );
+    return [
+      for (final r in rows)
+        IncomeSource(
+          txId: r['id'] as int,
+          description: r['description'] as String,
+          date: DateTime.parse(r['date'] as String),
+          amount: (r['amount'] as num).toDouble(),
+          used: (r['used'] as num).toDouble(),
+        ),
+    ];
+  }
+
+  /// Marca el gasto como pagado con dinero de los ingresos [sources]
+  /// (id → monto). Valida que cada ingreso esté recibido y tenga ese monto
+  /// libre, y que no se cubra más que el gasto. Reemplaza los vínculos que
+  /// el gasto tuviera.
+  static Future<void> payWith(int expenseId, Map<int, double> sources) async {
+    final db = await _database;
+    await db.transaction((txn) async {
+      final exp = await txn.query(
+        'transactions',
+        where: 'id = ? AND is_income = 0',
+        whereArgs: [expenseId],
+      );
+      if (exp.isEmpty) throw StateError('expense-not-found');
+      await txn.delete(
+        'payment_allocations',
+        where: 'expense_tx_id = ?',
+        whereArgs: [expenseId],
+      );
+      final total = sources.values.fold(0.0, (a, b) => a + b);
+      if (total > (exp.first['amount'] as num).toDouble() + 0.004) {
+        throw StateError('over-expense');
+      }
+      final now = DateTime.now().toIso8601String();
+      for (final e in sources.entries) {
+        if (e.value <= 0) continue;
+        final r = await txn.rawQuery(
+          '''
+          SELECT t.amount - COALESCE((SELECT SUM(amount) FROM payment_allocations
+                                      WHERE income_tx_id = t.id), 0) AS free
+          FROM transactions t WHERE t.id = ? AND t.is_income = 1 AND t.is_paid = 1
+        ''',
+          [e.key],
+        );
+        if (r.isEmpty ||
+            (r.first['free'] as num).toDouble() < e.value - 0.004) {
+          throw StateError('income-not-available');
+        }
+        await txn.insert('payment_allocations', {
+          'expense_tx_id': expenseId,
+          'income_tx_id': e.key,
+          'amount': e.value,
+          'created_at': now,
+        });
+      }
+      await txn.update(
+        'transactions',
+        {'is_paid': 1},
+        where: 'id = ?',
+        whereArgs: [expenseId],
+      );
+    });
+  }
+
+  /// Si se bajó el monto de un gasto o de un ingreso, recorta sus vínculos
+  /// (de los más recientes a los más viejos) para que nunca sumen más que el
+  /// movimiento.
+  static Future<void> _trimAllocations(DatabaseExecutor db) async {
+    // Si un movimiento cambió de gasto a ingreso (o al revés), sus vínculos
+    // ya no tienen sentido.
+    await db.execute('''
+      DELETE FROM payment_allocations
+      WHERE expense_tx_id IN (SELECT id FROM transactions WHERE is_income = 1)
+         OR income_tx_id IN (SELECT id FROM transactions WHERE is_income = 0)
+    ''');
+    for (final col in ['expense_tx_id', 'income_tx_id']) {
+      final over = await db.rawQuery('''
+        SELECT a.$col AS tx, t.amount AS amount, SUM(a.amount) AS used
+        FROM payment_allocations a JOIN transactions t ON t.id = a.$col
+        GROUP BY a.$col HAVING used > t.amount + 0.004
+      ''');
+      for (final o in over) {
+        var excess =
+            (o['used'] as num).toDouble() - (o['amount'] as num).toDouble();
+        final allocs = await db.query(
+          'payment_allocations',
+          where: '$col = ?',
+          whereArgs: [o['tx']],
+          orderBy: 'id DESC',
+        );
+        for (final a in allocs) {
+          if (excess <= 0.004) break;
+          final amt = (a['amount'] as num).toDouble();
+          if (amt <= excess) {
+            await db.delete(
+              'payment_allocations',
+              where: 'id = ?',
+              whereArgs: [a['id']],
+            );
+            excess -= amt;
+          } else {
+            await db.update(
+              'payment_allocations',
+              {'amount': amt - excess},
+              where: 'id = ?',
+              whereArgs: [a['id']],
+            );
+            excess = 0;
+          }
+        }
+      }
+    }
   }
 
   /// Marca pagado/pendiente la repetición de [seriesId] en el día [date].
@@ -495,6 +696,7 @@ class DatabaseService {
         where: 'recurring_group_id = ? AND date >= ?',
         whereArgs: [seriesId, _day(from)],
       );
+      await _trimAllocations(txn);
     });
   }
 
@@ -676,6 +878,7 @@ class DatabaseService {
       'recurring_generated': await db.query('recurring_generated'),
       'categories': await db.query('categories'),
       for (final t in PantryService.tables) t: await db.query(t),
+      'payment_allocations': await db.query('payment_allocations'),
     };
   }
 
@@ -717,6 +920,7 @@ class DatabaseService {
       for (final t in PantryService.tables) {
         await txn.delete(t);
       }
+      await txn.delete('payment_allocations');
       final batch = txn.batch();
       for (final t in txs) {
         batch.insert('transactions', t);
@@ -737,6 +941,9 @@ class DatabaseService {
           c,
           conflictAlgorithm: ConflictAlgorithm.ignore,
         );
+      }
+      for (final r in rows('payment_allocations')) {
+        batch.insert('payment_allocations', r);
       }
       // Respaldos anteriores a la despensa (o a sus categorías) no traen
       // estas tablas.

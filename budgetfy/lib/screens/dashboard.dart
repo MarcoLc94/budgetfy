@@ -1297,7 +1297,7 @@ class _MiniTxRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = transaction;
     final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
-    final color = t.isIncome ? AppColors.incomeGreen : AppColors.expenseRed;
+    final color = txColor(t, context.watch<FinanceProvider>());
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(

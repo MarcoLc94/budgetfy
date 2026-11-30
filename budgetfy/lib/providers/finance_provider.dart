@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/period.dart';
+import '../models/payment_allocation.dart';
 import '../models/recurring_series.dart';
 import '../models/transaction.dart';
 import '../services/database_service.dart';
@@ -62,6 +63,11 @@ class FinanceProvider extends ChangeNotifier {
   int _loadSeq = 0;
   List<Transaction> _transactions = [];
   Map<String, RecurringSeries> _series = {};
+  List<PaymentAllocation> _allocations = [];
+
+  /// Movimientos ligados por pagos con origen (pueden estar fuera de la
+  /// ventana cargada), para mostrar sus nombres y fechas.
+  Map<int, Transaction> _linked = {};
   bool _isLoading = false;
 
   int get year => _year;
@@ -139,11 +145,18 @@ class FinanceProvider extends ChangeNotifier {
     notifyListeners();
     List<Transaction> loaded;
     Map<String, RecurringSeries> series;
+    var allocations = <PaymentAllocation>[];
+    var linked = <int, Transaction>{};
     try {
       await DatabaseService.ensureRecurringForRange(from, to);
       loaded = await DatabaseService.getByRange(from, to);
       loaded.sort((a, b) => b.date.compareTo(a.date));
       series = {for (final s in await DatabaseService.getAllSeries()) s.id: s};
+      allocations = await DatabaseService.getAllocations();
+      final ids = {
+        for (final a in allocations) ...[a.expenseTxId, a.incomeTxId],
+      };
+      linked = {for (final t in await DatabaseService.getByIds(ids)) t.id!: t};
     } catch (e) {
       debugPrint('carga $from..$to falló: $e');
       loaded = [];
@@ -153,6 +166,8 @@ class FinanceProvider extends ChangeNotifier {
     if (seq != _loadSeq) return;
     _transactions = loaded;
     _series = series;
+    _allocations = allocations;
+    _linked = linked;
     _isLoading = false;
     notifyListeners();
   }
@@ -276,16 +291,78 @@ class FinanceProvider extends ChangeNotifier {
     await _reload();
   }
 
-  /// Marca pagado/pendiente. Se refleja al instante en memoria.
+  /// Marca pagado/pendiente. Se refleja al instante en memoria. Volver a
+  /// pendiente quita sus pagos con origen (también lo hace un trigger en la
+  /// BD).
   Future<void> setPaid(Transaction t, bool paid) async {
     if (t.id == null) return;
     final i = _transactions.indexWhere((x) => x.id == t.id);
     if (i >= 0) {
       _transactions[i] = _transactions[i].copyWith(isPaid: paid);
     }
+    if (!paid) {
+      _allocations = [
+        for (final a in _allocations)
+          if (a.expenseTxId != t.id && a.incomeTxId != t.id) a,
+      ];
+    }
     notifyListeners();
     await DatabaseService.setPaid(t.id!, paid);
     notifyListeners();
+  }
+
+  // ─── Pagos con origen ──────────────────────────────────────────────────────
+
+  /// Con qué ingresos se pagó un gasto.
+  List<PaymentAllocation> sourcesOf(Transaction expense) => [
+    for (final a in _allocations)
+      if (a.expenseTxId == expense.id) a,
+  ];
+
+  /// Qué gastos pagó un ingreso.
+  List<PaymentAllocation> paidWith(Transaction income) => [
+    for (final a in _allocations)
+      if (a.incomeTxId == income.id) a,
+  ];
+
+  /// Cuánto de un ingreso ya se usó para pagar.
+  double usedOf(Transaction income) =>
+      paidWith(income).fold(0.0, (s, a) => s + a.amount);
+
+  double remainingOf(Transaction income) {
+    final r = income.amount - usedOf(income);
+    return r > 0 ? r : 0;
+  }
+
+  /// Gasto pagado con dinero de algún ingreso (se muestra como saldado).
+  bool isSettled(Transaction t) =>
+      !t.isIncome && t.isPaid && _allocations.any((a) => a.expenseTxId == t.id);
+
+  /// Ingreso del que ya se tomó dinero para pagar algo.
+  bool isPartlyUsed(Transaction t) =>
+      t.isIncome && _allocations.any((a) => a.incomeTxId == t.id);
+
+  /// El movimiento del otro lado de un vínculo (aunque esté fuera de la
+  /// ventana cargada).
+  Transaction? linked(int txId) {
+    for (final t in _transactions) {
+      if (t.id == txId) return t;
+    }
+    return _linked[txId];
+  }
+
+  /// Marca el gasto como pagado con dinero de esos ingresos (id → monto).
+  Future<void> payWith(Transaction expense, Map<int, double> sources) async {
+    if (expense.id == null) return;
+    await DatabaseService.payWith(expense.id!, sources);
+    await _reload();
+  }
+
+  /// Quita el origen del pago (el gasto sigue pagado).
+  Future<void> clearSources(Transaction expense) async {
+    if (expense.id == null) return;
+    await DatabaseService.payWith(expense.id!, const {});
+    await _reload();
   }
 
   // Se quita de memoria y se notifica ANTES de tocar la BD: un Dismissible

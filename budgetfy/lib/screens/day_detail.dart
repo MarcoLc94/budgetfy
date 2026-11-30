@@ -579,8 +579,7 @@ class _DayTxTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
-    final color =
-        transaction.isIncome ? AppColors.incomeGreen : AppColors.expenseRed;
+    final color = txColor(transaction, context.watch<FinanceProvider>());
 
     return Dismissible(
       key: ValueKey(transaction.id),

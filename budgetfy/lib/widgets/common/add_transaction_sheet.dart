@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'payment_links_card.dart';
 import '../../core/app_theme.dart';
 import '../../models/recurring_series.dart';
 import '../../models/transaction.dart';
@@ -485,6 +486,8 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
               ),
             ),
             const SizedBox(height: 20),
+            if (_isEditMode)
+              PaymentLinksCard(transaction: widget.initialTransaction!),
             _TypeToggle(isIncome: _isIncome, onToggle: _toggleType),
             const SizedBox(height: 20),
             TextField(

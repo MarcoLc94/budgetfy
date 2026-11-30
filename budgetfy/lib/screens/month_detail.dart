@@ -5,6 +5,7 @@ import '../core/app_strings.dart';
 import '../core/app_theme.dart';
 import '../models/transaction.dart';
 import '../providers/finance_provider.dart';
+import '../widgets/common/paid_chip.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/common/add_transaction_sheet.dart';
 
@@ -283,8 +284,7 @@ class _TransactionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
-    final color =
-        transaction.isIncome ? AppColors.incomeGreen : AppColors.expenseRed;
+    final color = txColor(transaction, context.watch<FinanceProvider>());
     final provider = context.read<FinanceProvider>();
 
     return Dismissible(

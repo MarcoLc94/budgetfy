@@ -721,6 +721,7 @@ class _PeriodDayTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<SettingsProvider>().strings;
+    final finance = context.watch<FinanceProvider>();
     final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
     final net = transactions
         .where((t) => !realOnly || t.isPaid)
@@ -767,6 +768,7 @@ class _PeriodDayTile extends StatelessWidget {
                 const SizedBox(height: 6),
                 ...transactions.map(
                   (t) => Padding(
+                    key: ValueKey(t.id),
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Opacity(
                       opacity: realOnly && !t.isPaid ? 0.45 : 1,
@@ -777,10 +779,7 @@ class _PeriodDayTile extends StatelessWidget {
                                 ? Icons.arrow_upward_rounded
                                 : Icons.arrow_downward_rounded,
                             size: 14,
-                            color:
-                                t.isIncome
-                                    ? AppColors.incomeGreen
-                                    : AppColors.expenseRed,
+                            color: txColor(t, finance),
                           ),
                           const SizedBox(width: 6),
                           Expanded(
@@ -801,10 +800,7 @@ class _PeriodDayTile extends StatelessWidget {
                           Text(
                             '${t.isIncome ? '+' : '-'}${fmt.format(t.amount)}',
                             style: TextStyle(
-                              color:
-                                  t.isIncome
-                                      ? AppColors.incomeGreen
-                                      : AppColors.expenseRed,
+                              color: txColor(t, finance),
                               fontSize: 13,
                             ),
                           ),

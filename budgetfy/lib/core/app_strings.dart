@@ -279,6 +279,46 @@ class Strings {
       isIncome
           ? (isEn ? 'To receive' : 'Por recibir')
           : (isEn ? 'Pending' : 'Pendiente');
+  String get settledLabel => isEn ? 'Settled' : 'Saldada';
+  String get partialLabel => isEn ? 'Partly used' : 'Usado parcial';
+  String get chooseSource => isEn ? 'With what?' : '¿Con qué?';
+  String get chooseSourceLong =>
+      isEn ? 'Choose what it was paid with' : 'Elegir con qué se pagó';
+  String paidSnack(String d) => isEn ? 'Paid · $d' : 'Pagado · $d';
+  String get usedUpLabel => isEn ? 'Used' : 'Usado';
+  String get paySourceTitle =>
+      isEn ? 'What did you pay it with?' : '¿Con qué lo pagaste?';
+  String get paySourceHint =>
+      isEn
+          ? 'Pick one or more received incomes. It does not change your balance: it records which money paid this.'
+          : 'Elige uno o más ingresos ya recibidos. No cambia tu balance: solo registra qué dinero pagó esto.';
+  String toCover(String v) => isEn ? 'To cover: $v' : 'Por cubrir: $v';
+  String freeOf(String free, String total) =>
+      isEn ? '$free free of $total' : '$free libres de $total';
+  String takeAmount(String v) => isEn ? 'Takes $v' : 'Toma $v';
+  String get payWithSelected => isEn ? 'Pay' : 'Pagar';
+  String get paidWithoutSource =>
+      isEn ? 'Mark paid without choosing' : 'Marcar pagado sin elegir';
+  String get noIncomeSources =>
+      isEn
+          ? 'You have no received incomes with free money.'
+          : 'No tienes ingresos recibidos con dinero libre.';
+  String get notEnoughSources =>
+      isEn
+          ? 'Not enough: pick another income or mark it paid without choosing.'
+          : 'No alcanza: elige otro ingreso o márcalo pagado sin elegir.';
+  String get paidWithTitle => isEn ? 'Paid with' : 'Pagado con';
+  String get usedForTitle => isEn ? 'Used to pay' : 'Usado para pagar';
+  String remainingOfIncome(String v) => isEn ? 'Remaining: $v' : 'Restante: $v';
+  String linkedOn(String v) => isEn ? 'on $v' : 'el $v';
+  String get removeSource => isEn ? 'Remove source' : 'Quitar origen';
+  String get unreceiveTitle =>
+      isEn ? 'Mark as not received?' : '¿Marcar como no recibido?';
+  String unreceiveBody(int n) =>
+      isEn
+          ? 'This income paid $n ${n == 1 ? 'expense' : 'expenses'}. They stay paid, but will no longer show where the money came from.'
+          : 'Este ingreso pagó $n ${n == 1 ? 'gasto' : 'gastos'}. Seguirán pagados, pero ya no dirán de dónde salió el dinero.';
+  String get confirm => isEn ? 'Confirm' : 'Confirmar';
   String alreadyPaidQuestion(bool isIncome) =>
       isIncome
           ? (isEn ? 'Already received' : 'Ya lo recibí')

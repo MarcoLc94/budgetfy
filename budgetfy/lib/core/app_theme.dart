@@ -22,6 +22,14 @@ class AppColors {
       _dark ? const Color(0xFF92E3A9) : const Color(0xFF1F9D57);
   static Color get expenseRed =>
       _dark ? const Color(0xFFFF6B6B) : const Color(0xFFD64545);
+
+  /// Deuda saldada con dinero de un ingreso.
+  static Color get settledBlue =>
+      _dark ? const Color(0xFF7A8CFF) : const Color(0xFF3F55D6);
+
+  /// Ingreso del que ya se tomó una parte para pagar.
+  static Color get partialCyan =>
+      _dark ? const Color(0xFF4DD9E8) : const Color(0xFF00838F);
   static Color get savingsBlue =>
       _dark ? const Color(0xFF5AB0FF) : const Color(0xFF2F7FD6);
   static Color get textPrimary =>
