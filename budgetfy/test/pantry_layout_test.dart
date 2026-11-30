@@ -175,6 +175,14 @@ void main() {
       await pump(tester, const PantryHome(), width);
       expect(tester.takeException(), isNull);
       expect(find.text('Despensa'), findsWidgets);
+      expect(find.textContaining('FONDOS ·'), findsOneWidget);
+      expect(find.text('Pendiente de pago'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Surtiendo'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(tester.takeException(), isNull);
       expect(find.text('Surtiendo'), findsOneWidget);
     });
 
@@ -214,6 +222,30 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('Aceites y grasas'), findsOneWidget);
       expect(find.textContaining('Perecedero'), findsWidgets);
+    });
+
+    testWidgets('aviso de despensa sin fondo a $width px', (tester) async {
+      await tester.runAsync(() async {
+        final trip = pantry.trips.firstWhere((t) => t.id == openTrip);
+        final db = await DatabaseService.database;
+        await db.update(
+          'transactions',
+          {'is_paid': 0},
+          where: 'id = ?',
+          whereArgs: [trip.fundTxId],
+        );
+        await pantry.load();
+      });
+      await pump(tester, TripScreen(tripId: openTrip), width);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Asignar fondo'), findsOneWidget);
+      final close = tester.widget<FilledButton>(
+        find.ancestor(
+          of: find.text('Cerrar despensa y pagar'),
+          matching: find.byWidgetPredicate((w) => w is FilledButton),
+        ),
+      );
+      expect(close.onPressed, isNull);
     });
 
     testWidgets('por caducar en mi despensa a $width px', (tester) async {

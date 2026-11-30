@@ -150,14 +150,8 @@ class _PantryHomeState extends State<PantryHome> {
                         ),
                       ),
                     ],
-                    if (pantry.pendingFunds.isNotEmpty) ...[
-                      SectionTitle(s.pantryPendingFunds),
-                      for (final f in pantry.pendingFunds)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: _FundRow(fund: f),
-                        ),
-                    ],
+                    SectionTitle('${s.pantryFunds} · ${pantry.funds.length}'),
+                    _FundsList(pantry: pantry),
                     if (pantry.openTrips.isNotEmpty) ...[
                       SectionTitle(s.pantryOpen),
                       for (final t in pantry.openTrips)
@@ -330,39 +324,178 @@ class _Shortcut extends StatelessWidget {
   }
 }
 
-class _FundRow extends StatelessWidget {
-  final PantryFund fund;
-  const _FundRow({required this.fund});
+/// Todos los fondos (gastos de Despensa de Presupuesto) en una lista de
+/// altura limitada con su propio scroll.
+class _FundsList extends StatelessWidget {
+  final PantryProvider pantry;
+  const _FundsList({required this.pantry});
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<SettingsProvider>().strings;
-    return PantryCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: Row(
-        children: [
-          Icon(
-            Icons.schedule_rounded,
-            size: 18,
-            color: AppColors.textSecondary,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              '${fund.description} · ${shortDate(s, fund.date)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: AppColors.textSecondary),
+    final funds = pantry.fundsByDate;
+    final next = pantry.nextFund;
+    if (funds.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Text(
+          s.pantryNoFunds,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.textSecondary),
+        ),
+      );
+    }
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.3,
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.cardBg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.divider),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Scrollbar(
+            child: ListView.separated(
+              shrinkWrap: true,
+              primary: false,
+              padding: EdgeInsets.zero,
+              itemCount: funds.length,
+              separatorBuilder:
+                  (_, _) => Divider(height: 1, color: AppColors.divider),
+              itemBuilder:
+                  (_, i) => _FundRow(
+                    fund: funds[i],
+                    isNext: funds[i].txId == next?.txId,
+                    trips: pantry.tripsOf(funds[i].txId).length,
+                  ),
             ),
           ),
-          Text(
-            money(fund.amount),
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _FundRow extends StatelessWidget {
+  final PantryFund fund;
+  final bool isNext;
+  final int trips;
+  const _FundRow({
+    required this.fund,
+    required this.isNext,
+    required this.trips,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<SettingsProvider>().strings;
+    final usedUp = fund.isPaid && fund.free <= 0.004;
+    final (status, color) =
+        !fund.isPaid
+            ? (s.pantryFundPending, const Color(0xFFFFB347))
+            : usedUp
+            ? (s.pantryFundUsedUp, AppColors.textSecondary)
+            : (s.pantryFundFree(money(fund.free)), AppColors.mintGreen);
+
+    return Container(
+      color: isNext ? AppColors.mintGreen.withValues(alpha: 0.08) : null,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      child: Opacity(
+        opacity: usedUp ? 0.6 : 1,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  fund.isPaid
+                      ? Icons.account_balance_wallet_outlined
+                      : Icons.schedule_rounded,
+                  size: 18,
+                  color: color,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${shortDate(s, fund.date)} · ${fund.description}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  money(fund.amount),
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 6),
+            if (fund.isPaid) ...[
+              BudgetBar(used: fund.used, budget: fund.amount),
+              const SizedBox(height: 5),
+            ],
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  status,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (fund.isPaid && fund.used > 0)
+                  Text(
+                    s.pantryFundOf(money(fund.used), money(fund.amount)),
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                if (trips > 0)
+                  Text(
+                    s.pantryFundTrips(trips),
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                if (isNext)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.mintGreen.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      s.pantryNext,
+                      style: TextStyle(
+                        color: AppColors.mintGreen,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -447,6 +580,17 @@ class _TripCard extends StatelessWidget {
                 Text(
                   '+${money(trip.overage)}',
                   style: TextStyle(color: AppColors.expenseRed, fontSize: 12),
+                ),
+              if (!trip.isClosed && !pantry.hasFund(trip))
+                Text(
+                  s.pantryNoFund,
+                  style: TextStyle(color: AppColors.expenseRed, fontSize: 12),
+                )
+              else if (!trip.isClosed && pantry.adjustmentOf(trip.id!) != null)
+                const Icon(
+                  Icons.sync_alt_rounded,
+                  size: 16,
+                  color: Colors.orangeAccent,
                 ),
             ],
           ),

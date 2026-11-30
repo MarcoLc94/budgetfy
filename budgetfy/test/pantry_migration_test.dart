@@ -21,6 +21,18 @@ const _v8 = [
     product_id INTEGER NOT NULL, planned_qty REAL NOT NULL, price REAL NOT NULL,
     price_is_real INTEGER NOT NULL DEFAULT 0, bought INTEGER NOT NULL DEFAULT 0,
     bought_qty REAL NOT NULL DEFAULT 0)''',
+  '''CREATE TABLE transactions(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, description TEXT NOT NULL,
+    amount REAL NOT NULL, is_income INTEGER NOT NULL, date TEXT NOT NULL,
+    category TEXT NOT NULL, is_recurring INTEGER NOT NULL DEFAULT 0,
+    recurring_type TEXT NOT NULL DEFAULT 'monthly',
+    recurring_interval INTEGER NOT NULL DEFAULT 7, recurring_group_id TEXT,
+    is_paid INTEGER NOT NULL DEFAULT 1)''',
+  '''CREATE TABLE pantry_trips(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, fund_tx_id INTEGER NOT NULL,
+    place_id INTEGER NOT NULL, budget REAL NOT NULL, date TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'created', total REAL NOT NULL DEFAULT 0,
+    covered REAL NOT NULL DEFAULT 0, overage_tx_id INTEGER, closed_at TEXT)''',
   '''CREATE TABLE pantry_lots(
     id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL,
     trip_id INTEGER, qty REAL NOT NULL, remaining REAL NOT NULL,
@@ -32,7 +44,8 @@ void main() {
   databaseFactory = databaseFactoryFfi;
   DatabaseService.fileName = 't_pantry_migration.db';
 
-  test('v8 → v9: productos existentes quedan sin categoría ni marca', () async {
+  test('v8 → v10: productos sin categoría ni marca; despensas que tomaron '
+      'todo su fondo lo siguen', () async {
     await DatabaseService.closeForTest();
     final path = join(await getDatabasesPath(), DatabaseService.fileName);
     await databaseFactory.deleteDatabase(path);
@@ -45,6 +58,22 @@ void main() {
             await db.execute(sql);
           }
           await db.insert('pantry_products', {'name': 'Huevo', 'price': 3});
+          // Fondo de 1000: una despensa abierta lo tomó todo y otra parcial.
+          await db.insert('transactions', {
+            'description': 'Despensa',
+            'amount': 1000,
+            'is_income': 0,
+            'date': DateTime(2026, 11, 15).toIso8601String(),
+            'category': 'Despensa',
+          });
+          for (final b in [1000.0, 400.0]) {
+            await db.insert('pantry_trips', {
+              'fund_tx_id': 1,
+              'place_id': 1,
+              'budget': b,
+              'date': DateTime(2026, 11, 15).toIso8601String(),
+            });
+          }
           await db.insert('pantry_lots', {
             'product_id': 1,
             'qty': 30,
@@ -66,6 +95,11 @@ void main() {
     expect(cats.map((c) => c.name), contains('Lácteos'));
     expect(cats.firstWhere((c) => c.name == 'Lácteos').perishable, isTrue);
     expect(await PantryService.getBrands(), isEmpty);
+    final trips = await PantryService.getTrips();
+    expect(
+      {for (final t in trips) t.budget: t.followsFund},
+      {1000.0: true, 400.0: false},
+    );
     await DatabaseService.closeForTest();
   });
 }

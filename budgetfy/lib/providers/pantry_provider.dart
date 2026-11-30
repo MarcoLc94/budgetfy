@@ -65,8 +65,31 @@ class PantryProvider extends ChangeNotifier {
     return DateTime(n.year, n.month, n.day);
   }
 
+  /// Ajustes automáticos pendientes de mostrar (por despensa).
+  final Map<int, BudgetAdjustment> _adjustments = {};
+
+  BudgetAdjustment? adjustmentOf(int tripId) => _adjustments[tripId];
+
+  void dismissAdjustment(int tripId) {
+    if (_adjustments.remove(tripId) != null) notifyListeners();
+  }
+
+  /// ¿El fondo de la despensa sigue pagado y existe? Si no, no se puede
+  /// cerrar hasta asignarle otro.
+  bool hasFund(PantryTrip t) => fund(t.fundTxId)?.isPaid ?? false;
+
   Future<void> load() async {
     try {
+      // Primero alinear las despensas abiertas con el monto actual de sus
+      // fondos (pudo cambiar en Presupuesto).
+      for (final a in await PantryService.reconcileFunds()) {
+        final prev = _adjustments[a.tripId];
+        _adjustments[a.tripId] = BudgetAdjustment(
+          a.tripId,
+          prev?.from ?? a.from,
+          a.to,
+        );
+      }
       final monthStart = DateTime(today.year, today.month - 2, 1);
       _products = await PantryService.getProducts();
       _places = await PantryService.getPlaces();
@@ -86,14 +109,9 @@ class PantryProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> refreshFunds() async {
-    try {
-      _funds = await PantryService.getFunds();
-    } catch (e) {
-      debugPrint('No se pudieron cargar los fondos: $e');
-    }
-    notifyListeners();
-  }
+  /// Tras cambios en Finanzas: los fondos (y con ellos los presupuestos de
+  /// las despensas abiertas) pudieron cambiar.
+  Future<void> refreshFunds() => load();
 
   // ─── Consultas ─────────────────────────────────────────────────────────────
 
@@ -155,6 +173,27 @@ class PantryProvider extends ChangeNotifier {
   /// Fondos pagados con dinero libre: de estos sale una despensa nueva.
   List<PantryFund> get availableFunds =>
       _funds.where((f) => f.isPaid && f.free > 0.004).toList();
+
+  /// El próximo fondo a usar: el más antiguo ya pagado que tenga dinero
+  /// libre. Las despensas nuevas solo pueden salir de este.
+  PantryFund? get nextFund {
+    final list =
+        availableFunds..sort((a, b) {
+          final c = a.date.compareTo(b.date);
+          return c != 0 ? c : a.txId.compareTo(b.txId);
+        });
+    return list.isEmpty ? null : list.first;
+  }
+
+  /// Todos los fondos (pagados y pendientes), del más reciente al más viejo.
+  List<PantryFund> get fundsByDate => [..._funds]..sort((a, b) {
+    final c = b.date.compareTo(a.date);
+    return c != 0 ? c : b.txId.compareTo(a.txId);
+  });
+
+  /// Despensas que salieron de un fondo.
+  List<PantryTrip> tripsOf(int fundTxId) =>
+      _trips.where((t) => t.fundTxId == fundTxId).toList();
 
   /// Fondos aún pendientes (dinero futuro): se muestran, no se usan.
   List<PantryFund> get pendingFunds =>
@@ -294,8 +333,15 @@ class PantryProvider extends ChangeNotifier {
     int tripId, {
     required double budget,
     required DateTime date,
+    int? fundTxId,
   }) async {
-    await PantryService.updateTrip(tripId, budget: budget, date: date);
+    await PantryService.updateTrip(
+      tripId,
+      budget: budget,
+      date: date,
+      fundTxId: fundTxId,
+    );
+    _adjustments.remove(tripId);
     await load();
   }
 

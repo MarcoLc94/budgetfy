@@ -90,7 +90,7 @@ class DatabaseService {
     final dbPath = join(await getDatabasesPath(), fileName);
     return openDatabase(
       dbPath,
-      version: 9,
+      version: 10,
       onCreate: (db, _) async {
         await db.execute(_createTransactions);
         await db.execute(_createSeries);
@@ -137,6 +137,10 @@ class DatabaseService {
         } else if (oldVersion < 9) {
           // Categorías, marcas y caducidad en la despensa.
           await PantryService.migrateToV9(db);
+        }
+        if (oldVersion >= 8 && oldVersion < 10) {
+          // Despensas ligadas al monto de su fondo.
+          await PantryService.migrateToV10(db);
         }
       },
     );

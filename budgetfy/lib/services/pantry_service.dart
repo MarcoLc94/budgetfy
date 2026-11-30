@@ -49,7 +49,8 @@ class PantryService {
         total REAL NOT NULL DEFAULT 0,
         covered REAL NOT NULL DEFAULT 0,
         overage_tx_id INTEGER,
-        closed_at TEXT
+        closed_at TEXT,
+        follows_fund INTEGER NOT NULL DEFAULT 0
       )
     ''');
     await db.execute('''
@@ -140,6 +141,19 @@ class PantryService {
         'created_at': now,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
     }
+  }
+
+  /// v10: las despensas abiertas que tomaron todo su fondo pasan a seguirlo.
+  static Future<void> migrateToV10(DatabaseExecutor db) async {
+    await db.execute(
+      'ALTER TABLE pantry_trips ADD COLUMN follows_fund INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute('''
+      UPDATE pantry_trips SET follows_fund = 1
+      WHERE status != 'closed' AND budget >= (
+        SELECT t.amount FROM transactions t WHERE t.id = pantry_trips.fund_tx_id
+      ) - 0.005
+    ''');
   }
 
   /// v9: categorías, marcas y caducidad. Los productos existentes quedan sin
@@ -462,6 +476,93 @@ class PantryService {
         (used.first['u'] as num).toDouble();
   }
 
+  static Future<bool> _fundPaid(DatabaseExecutor db, int fundTxId) async {
+    final r = await db.query(
+      'transactions',
+      columns: ['is_paid'],
+      where: 'id = ?',
+      whereArgs: [fundTxId],
+    );
+    return r.isNotEmpty && r.first['is_paid'] == 1;
+  }
+
+  /// Ajusta los presupuestos de las despensas abiertas a lo que hoy tiene
+  /// cada fondo (si se editó su monto en Presupuesto):
+  /// - La que sigue al fondo (tomó todo lo libre) recibe lo que quede, suba
+  ///   o baje.
+  /// - Si aun así no alcanza, se recorta de la más reciente a la más vieja.
+  /// Los fondos pendientes o borrados no se tocan (la despensa queda "sin
+  /// fondo" hasta reasignarle uno). Devuelve los cambios hechos.
+  static Future<List<BudgetAdjustment>> reconcileFunds() async {
+    final db = await _db;
+    return db.transaction((txn) async {
+      final open =
+          (await txn.query(
+            'pantry_trips',
+            where: "status != 'closed'",
+            orderBy: 'id ASC',
+          )).map(PantryTrip.fromMap).toList();
+      final byFund = <int, List<PantryTrip>>{};
+      for (final t in open) {
+        byFund.putIfAbsent(t.fundTxId, () => []).add(t);
+      }
+      final out = <BudgetAdjustment>[];
+      for (final entry in byFund.entries) {
+        final fund = await txn.query(
+          'transactions',
+          columns: ['amount', 'is_paid'],
+          where: 'id = ?',
+          whereArgs: [entry.key],
+        );
+        if (fund.isEmpty || fund.first['is_paid'] != 1) continue;
+        final closed = await txn.rawQuery(
+          '''SELECT COALESCE(SUM(covered), 0) AS c FROM pantry_trips
+             WHERE fund_tx_id = ? AND status = 'closed' ''',
+          [entry.key],
+        );
+        final available = ((fund.first['amount'] as num).toDouble() -
+                (closed.first['c'] as num).toDouble())
+            .clamp(0.0, double.infinity);
+        final trips = entry.value;
+        final budgets = {for (final t in trips) t.id!: t.budget};
+        // La última que sigue al fondo se queda con lo que reste.
+        final follower = trips.lastWhere(
+          (t) => t.followsFund,
+          orElse: () => trips.first,
+        );
+        if (follower.followsFund) {
+          final others = trips
+              .where((t) => t.id != follower.id)
+              .fold(0.0, (s, t) => s + t.budget);
+          budgets[follower.id!] = (available - others).clamp(
+            0.0,
+            double.infinity,
+          );
+        }
+        // Si no alcanza, recortar de la más reciente hacia atrás.
+        var excess = budgets.values.fold(0.0, (s, b) => s + b) - available;
+        for (final t in trips.reversed) {
+          if (excess <= 0.005) break;
+          final cut = excess < budgets[t.id!]! ? excess : budgets[t.id!]!;
+          budgets[t.id!] = budgets[t.id!]! - cut;
+          excess -= cut;
+        }
+        for (final t in trips) {
+          final b = _money(budgets[t.id!]!);
+          if ((b - t.budget).abs() < 0.005) continue;
+          await txn.update(
+            'pantry_trips',
+            {'budget': b},
+            where: 'id = ?',
+            whereArgs: [t.id],
+          );
+          out.add(BudgetAdjustment(t.id!, t.budget, b));
+        }
+      }
+      return out;
+    });
+  }
+
   /// Crea una despensa apartando [PantryTrip.budget] del fondo. El fondo
   /// debe estar pagado y tener ese monto libre.
   static Future<PantryTrip> createTrip(PantryTrip t) async {
@@ -479,16 +580,22 @@ class PantryService {
       if (t.budget <= 0 || t.budget > free + 0.005) {
         throw StateError('over-fund');
       }
-      final id = await txn.insert('pantry_trips', t.toMap());
-      return PantryTrip.fromMap({...t.toMap(), 'id': id});
+      final map = {
+        ...t.toMap(),
+        'follows_fund': t.budget >= free - 0.005 ? 1 : 0,
+      };
+      final id = await txn.insert('pantry_trips', map);
+      return PantryTrip.fromMap({...map, 'id': id});
     });
   }
 
-  /// Cambia el monto apartado y la fecha de una despensa abierta.
+  /// Cambia el monto apartado, la fecha y (opcional) el fondo de una
+  /// despensa abierta. Si toma todo lo libre del fondo, lo sigue.
   static Future<void> updateTrip(
     int tripId, {
     required double budget,
     required DateTime date,
+    int? fundTxId,
   }) async {
     final db = await _db;
     await db.transaction((txn) async {
@@ -500,11 +607,18 @@ class PantryService {
       if (trip.isEmpty) return;
       final t = PantryTrip.fromMap(trip.first);
       if (t.isClosed) throw StateError('closed');
-      final free = await _fundFree(txn, t.fundTxId, exceptTrip: tripId);
+      final fund = fundTxId ?? t.fundTxId;
+      if (!await _fundPaid(txn, fund)) throw StateError('fund-not-available');
+      final free = await _fundFree(txn, fund, exceptTrip: tripId);
       if (budget <= 0 || budget > free + 0.005) throw StateError('over-fund');
       await txn.update(
         'pantry_trips',
-        {'budget': budget, 'date': _day(date)},
+        {
+          'budget': budget,
+          'date': _day(date),
+          'fund_tx_id': fund,
+          'follows_fund': budget >= free - 0.005 ? 1 : 0,
+        },
         where: 'id = ?',
         whereArgs: [tripId],
       );
@@ -627,6 +741,9 @@ class PantryService {
       if (rows.isEmpty) return false;
       final trip = PantryTrip.fromMap(rows.first);
       if (trip.isClosed) return false;
+      if (!await _fundPaid(txn, trip.fundTxId)) {
+        throw StateError('fund-not-available');
+      }
 
       final items =
           (await txn.query(

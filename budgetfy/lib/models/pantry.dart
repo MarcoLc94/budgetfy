@@ -257,6 +257,10 @@ class PantryTrip {
   final int? overageTxId;
   final DateTime? closedAt;
 
+  /// Tomó todo lo que el fondo tenía libre: su presupuesto sigue al fondo
+  /// (si el monto del fondo cambia, esta despensa cambia con él).
+  final bool followsFund;
+
   const PantryTrip({
     this.id,
     required this.fundTxId,
@@ -268,6 +272,7 @@ class PantryTrip {
     this.covered = 0,
     this.overageTxId,
     this.closedAt,
+    this.followsFund = false,
   });
 
   bool get isClosed => status == TripStatus.closed;
@@ -290,6 +295,7 @@ class PantryTrip {
     'covered': covered,
     'overage_tx_id': overageTxId,
     'closed_at': closedAt?.toIso8601String(),
+    'follows_fund': followsFund ? 1 : 0,
   };
 
   factory PantryTrip.fromMap(Map<String, dynamic> m) => PantryTrip(
@@ -309,7 +315,21 @@ class PantryTrip {
         m['closed_at'] == null
             ? null
             : DateTime.parse(m['closed_at'] as String),
+    followsFund: m['follows_fund'] == 1,
   );
+
+  PantryTrip copyWith({bool? followsFund}) => PantryTrip.fromMap({
+    ...toMap(),
+    'follows_fund': (followsFund ?? this.followsFund) ? 1 : 0,
+  });
+}
+
+/// Ajuste automático del presupuesto de una despensa porque su fondo cambió.
+class BudgetAdjustment {
+  final int tripId;
+  final double from;
+  final double to;
+  const BudgetAdjustment(this.tripId, this.from, this.to);
 }
 
 /// Renglón de una despensa. Mientras está creada solo cuenta lo planeado;

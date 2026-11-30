@@ -364,23 +364,71 @@ class _TripScreenState extends State<TripScreen> {
   Future<void> _editTrip(PantryTrip trip) async {
     final pantry = context.read<PantryProvider>();
     final s = _s;
-    final max = trip.budget + (pantry.fund(trip.fundTxId)?.free ?? 0);
-    final ctrl = TextEditingController(text: formatQty(trip.budget));
+    // Fondos elegibles: el actual (si sigue pagado) y el próximo disponible.
+    final next = pantry.nextFund;
+    final funds = [
+      for (final f in pantry.funds)
+        if (f.isPaid && (f.txId == trip.fundTxId || f.txId == next?.txId)) f,
+    ];
+    var fundId =
+        funds.any((f) => f.txId == trip.fundTxId)
+            ? trip.fundTxId
+            : (funds.isEmpty ? null : funds.first.txId);
+    double maxFor(int? id) {
+      final f = funds.where((f) => f.txId == id).firstOrNull;
+      if (f == null) return 0;
+      return f.free + (id == trip.fundTxId ? trip.budget : 0);
+    }
+
+    final ctrl = TextEditingController(
+      text: formatQty(fundId == trip.fundTxId ? trip.budget : maxFor(fundId)),
+    );
     var date = trip.date;
-    final result = await showDialog<(double, DateTime)>(
+    final result = await showDialog<(double, DateTime, int)>(
       context: context,
       builder:
           (ctx) => StatefulBuilder(
-            builder:
-                (ctx, setLocal) => AlertDialog(
-                  backgroundColor: AppColors.surfaceBg,
-                  title: Text(
-                    s.pantryEditTrip,
-                    style: TextStyle(color: AppColors.textPrimary),
-                  ),
-                  content: Column(
+            builder: (ctx, setLocal) {
+              final max = maxFor(fundId);
+              return AlertDialog(
+                backgroundColor: AppColors.surfaceBg,
+                title: Text(
+                  s.pantryEditTrip,
+                  style: TextStyle(color: AppColors.textPrimary),
+                ),
+                content: SingleChildScrollView(
+                  child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (funds.isEmpty)
+                        Text(
+                          s.pantryNoFundToAssign,
+                          style: TextStyle(color: AppColors.expenseRed),
+                        )
+                      else
+                        DropdownButtonFormField<int>(
+                          initialValue: fundId,
+                          isExpanded: true,
+                          dropdownColor: AppColors.surfaceBg,
+                          style: TextStyle(color: AppColors.textPrimary),
+                          decoration: InputDecoration(labelText: s.pantryFund),
+                          items: [
+                            for (final f in funds)
+                              DropdownMenuItem(
+                                value: f.txId,
+                                child: Text(
+                                  '${f.description} · ${money(f.amount)}',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged:
+                              (id) => setLocal(() {
+                                fundId = id;
+                                ctrl.text = formatQty(maxFor(id));
+                              }),
+                        ),
+                      const SizedBox(height: 10),
                       TextField(
                         controller: ctrl,
                         keyboardType: const TextInputType.numberWithOptions(
@@ -392,6 +440,7 @@ class _TripScreenState extends State<TripScreen> {
                           labelText: s.pantryBudgetHere,
                           prefixText: '\$ ',
                           helperText: s.pantryBudgetMax(money(max)),
+                          helperMaxLines: 2,
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -410,26 +459,38 @@ class _TripScreenState extends State<TripScreen> {
                       ),
                     ],
                   ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: Text(s.cancel),
-                    ),
-                    FilledButton(
-                      onPressed: () {
-                        final v = parseNum(ctrl.text);
-                        if (v == null || v <= 0 || v > max + 0.004) return;
-                        Navigator.pop(ctx, (v, date));
-                      },
-                      child: Text(s.save),
-                    ),
-                  ],
                 ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: Text(s.cancel),
+                  ),
+                  FilledButton(
+                    onPressed:
+                        fundId == null
+                            ? null
+                            : () {
+                              final v = parseNum(ctrl.text);
+                              if (v == null || v <= 0 || v > max + 0.004) {
+                                return;
+                              }
+                              Navigator.pop(ctx, (v, date, fundId!));
+                            },
+                    child: Text(s.save),
+                  ),
+                ],
+              );
+            },
           ),
     );
     ctrl.dispose();
     if (result == null) return;
-    await pantry.updateTrip(trip.id!, budget: result.$1, date: result.$2);
+    await pantry.updateTrip(
+      trip.id!,
+      budget: result.$1,
+      date: result.$2,
+      fundTxId: result.$3,
+    );
   }
 
   // ─── UI ────────────────────────────────────────────────────────────────────
@@ -503,7 +564,10 @@ class _TripScreenState extends State<TripScreen> {
                                 backgroundColor: AppColors.mintGreen,
                                 foregroundColor: Colors.black,
                               ),
-                              onPressed: _busy ? null : _close,
+                              onPressed:
+                                  _busy || !pantry.hasFund(trip)
+                                      ? null
+                                      : _close,
                               icon: const Icon(Icons.point_of_sale_rounded),
                               label: Text(s.pantryClose),
                             )
@@ -535,9 +599,30 @@ class _TripScreenState extends State<TripScreen> {
       items.sort((a, b) => (a.bought ? 1 : 0).compareTo(b.bought ? 1 : 0));
     }
 
+    final adjustment = pantry.adjustmentOf(trip.id!);
+    final noFund = !pantry.hasFund(trip);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       children: [
+        if (noFund)
+          _Notice(
+            color: AppColors.expenseRed,
+            icon: Icons.money_off_rounded,
+            text: s.pantryNoFundNotice,
+            action: s.pantryAssignFund,
+            onAction: () => _editTrip(trip),
+          ),
+        if (adjustment != null && !noFund)
+          _Notice(
+            color: Colors.orangeAccent,
+            icon: Icons.sync_alt_rounded,
+            text: s.pantryAdjusted(
+              money(adjustment.from),
+              money(adjustment.to),
+            ),
+            action: s.pantryOk,
+            onAction: () => pantry.dismissAdjustment(trip.id!),
+          ),
         PantryCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1075,6 +1160,60 @@ class _SuggestionsSheetState extends State<_SuggestionsSheet> {
                 ],
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Aviso con un botón (fondo cambiado o sin fondo).
+class _Notice extends StatelessWidget {
+  final Color color;
+  final IconData icon;
+  final String text;
+  final String action;
+  final VoidCallback onAction;
+
+  const _Notice({
+    required this.color,
+    required this.icon,
+    required this.text,
+    required this.action,
+    required this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 10, 6, 6),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withValues(alpha: 0.5)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: color, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    text,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            TextButton(onPressed: onAction, child: Text(action)),
           ],
         ),
       ),

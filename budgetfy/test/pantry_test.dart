@@ -447,4 +447,182 @@ void main() {
       },
     );
   });
+
+  group('despensa ligada al fondo', () {
+    Future<void> setFundAmount(
+      int id,
+      double amount, {
+      bool paid = true,
+    }) async {
+      final db = await DatabaseService.database;
+      await db.update(
+        'transactions',
+        {'amount': amount, 'is_paid': paid ? 1 : 0},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    }
+
+    test(
+      'si tomó todo el fondo, sigue su monto para abajo y para arriba',
+      () async {
+        final fund = await addFund(1000);
+        final trip = await PantryService.createTrip(
+          PantryTrip(
+            fundTxId: fund,
+            placeId: walmart.id,
+            budget: 1000,
+            date: day,
+          ),
+        );
+        expect(trip.followsFund, isTrue);
+
+        await setFundAmount(fund, 800);
+        await pantry.load();
+        expect(pantry.trips.single.budget, 800);
+        final adj = pantry.adjustmentOf(trip.id!)!;
+        expect((adj.from, adj.to), (1000.0, 800.0));
+
+        await setFundAmount(fund, 1200);
+        await pantry.load();
+        expect(pantry.trips.single.budget, 1200);
+        // El aviso conserva el monto original.
+        expect(pantry.adjustmentOf(trip.id!)!.from, 1000);
+        pantry.dismissAdjustment(trip.id!);
+        expect(pantry.adjustmentOf(trip.id!), isNull);
+        expect(pantry.fund(fund)!.free, 0);
+      },
+    );
+
+    test('fondo repartido: la que tomó el resto absorbe y luego se recorta '
+        'de la más reciente', () async {
+      final fund = await addFund(1000);
+      final a = await PantryService.createTrip(
+        PantryTrip(fundTxId: fund, placeId: walmart.id, budget: 700, date: day),
+      );
+      final b = await PantryService.createTrip(
+        PantryTrip(fundTxId: fund, placeId: walmart.id, budget: 300, date: day),
+      );
+      expect(a.followsFund, isFalse);
+      expect(b.followsFund, isTrue); // tomó lo que quedaba
+
+      double budget(int id) =>
+          pantry.trips.firstWhere((t) => t.id == id).budget;
+
+      await setFundAmount(fund, 800);
+      await pantry.load();
+      expect((budget(a.id!), budget(b.id!)), (700.0, 100.0));
+
+      await setFundAmount(fund, 600);
+      await pantry.load();
+      expect((budget(a.id!), budget(b.id!)), (600.0, 0.0));
+
+      await setFundAmount(fund, 1200);
+      await pantry.load();
+      expect((budget(a.id!), budget(b.id!)), (600.0, 600.0));
+    });
+
+    test('una que no tomó todo solo se recorta si ya no alcanza', () async {
+      final fund = await addFund(1000);
+      final a = await PantryService.createTrip(
+        PantryTrip(fundTxId: fund, placeId: walmart.id, budget: 600, date: day),
+      );
+      await setFundAmount(fund, 1500);
+      await pantry.load();
+      expect(pantry.trips.single.budget, 600);
+      expect(pantry.adjustmentOf(a.id!), isNull);
+      await setFundAmount(fund, 500);
+      await pantry.load();
+      expect(pantry.trips.single.budget, 500);
+    });
+
+    test('lo ya cerrado no cambia y cuenta contra el fondo', () async {
+      final fund = await addFund(1000);
+      final closed = await PantryService.createTrip(
+        PantryTrip(fundTxId: fund, placeId: walmart.id, budget: 400, date: day),
+      );
+      await PantryService.saveItem(
+        PantryItem(
+          tripId: closed.id!,
+          productId: pollo.id!,
+          plannedQty: 3,
+          price: 100,
+          bought: true,
+          boughtQty: 3,
+        ),
+      );
+      await PantryService.closeTrip(closed.id!, overageDescription: 'x');
+      final open = await PantryService.createTrip(
+        PantryTrip(fundTxId: fund, placeId: walmart.id, budget: 700, date: day),
+      );
+      expect(open.followsFund, isTrue);
+      await setFundAmount(fund, 800);
+      await pantry.load();
+      expect(pantry.trips.firstWhere((t) => t.id == open.id).budget, 500);
+      final c = pantry.trips.firstWhere((t) => t.id == closed.id);
+      expect((c.total, c.covered), (300.0, 300.0));
+    });
+
+    test('fondo pendiente: no se cierra hasta reasignar otro fondo', () async {
+      final fund = await addFund(1000);
+      final trip = await PantryService.createTrip(
+        PantryTrip(
+          fundTxId: fund,
+          placeId: walmart.id,
+          budget: 1000,
+          date: day,
+        ),
+      );
+      await PantryService.saveItem(
+        PantryItem(
+          tripId: trip.id!,
+          productId: pollo.id!,
+          plannedQty: 1,
+          price: 90,
+          bought: true,
+          boughtQty: 1,
+        ),
+      );
+      await setFundAmount(fund, 1000, paid: false);
+      await pantry.load();
+      final t = pantry.trips.single;
+      expect(pantry.hasFund(t), isFalse);
+      expect(t.budget, 1000); // no se toca mientras no hay fondo
+      expect(
+        () => PantryService.closeTrip(trip.id!, overageDescription: 'x'),
+        throwsStateError,
+      );
+
+      final other = await addFund(500);
+      await pantry.load();
+      await pantry.updateTrip(
+        trip.id!,
+        budget: 500,
+        date: day,
+        fundTxId: other,
+      );
+      final moved = pantry.trips.single;
+      expect(moved.fundTxId, other);
+      expect(moved.followsFund, isTrue);
+      expect(await pantry.closeTrip(trip.id!, overageDescription: 'x'), isTrue);
+      expect(pantry.fund(other)!.free, 410);
+    });
+  });
+
+  test('próximo fondo: el más antiguo pagado con dinero libre', () async {
+    final viejo = await addFund(500, date: DateTime(2026, 11, 1));
+    final nuevo = await addFund(800, date: DateTime(2026, 11, 15));
+    await addFund(900, date: DateTime(2026, 11, 30), paid: false);
+    await pantry.load();
+    expect(pantry.nextFund!.txId, viejo);
+    expect(pantry.fundsByDate.map((f) => f.amount), [900, 800, 500]);
+
+    // Al agotar el viejo, el siguiente es el nuevo; el pendiente nunca.
+    final t = await PantryService.createTrip(
+      PantryTrip(fundTxId: viejo, placeId: walmart.id, budget: 500, date: day),
+    );
+    await pantry.load();
+    expect(pantry.nextFund!.txId, nuevo);
+    expect(pantry.tripsOf(viejo).single.id, t.id);
+  });
 }

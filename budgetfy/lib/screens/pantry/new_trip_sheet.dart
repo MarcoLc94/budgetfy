@@ -34,13 +34,17 @@ class _NewTripSheetState extends State<_NewTripSheet> {
   final _budget = TextEditingController();
   late DateTime _date = context.read<PantryProvider>().today;
   bool _saving = false;
+
+  /// La fecha sigue a la del fondo hasta que el usuario la cambie.
+  bool _dateEdited = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    final funds = context.read<PantryProvider>().availableFunds;
-    if (funds.isNotEmpty) _selectFund(funds.first);
+    // Siempre el próximo fondo disponible (el más antiguo ya pagado).
+    final next = context.read<PantryProvider>().nextFund;
+    if (next != null) _selectFund(next);
   }
 
   @override
@@ -52,6 +56,7 @@ class _NewTripSheetState extends State<_NewTripSheet> {
   void _selectFund(PantryFund f) {
     _fund = f;
     _budget.text = formatQty(f.free);
+    if (!_dateEdited) _date = DateTime(f.date.year, f.date.month, f.date.day);
     _error = null;
   }
 
@@ -62,7 +67,12 @@ class _NewTripSheetState extends State<_NewTripSheet> {
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
-    if (d != null) setState(() => _date = d);
+    if (d != null) {
+      setState(() {
+        _date = d;
+        _dateEdited = true;
+      });
+    }
   }
 
   Future<void> _create() async {
@@ -96,7 +106,6 @@ class _NewTripSheetState extends State<_NewTripSheet> {
   Widget build(BuildContext context) {
     final s = context.watch<SettingsProvider>().strings;
     final pantry = context.watch<PantryProvider>();
-    final funds = pantry.availableFunds;
     final text = TextStyle(color: AppColors.textPrimary);
 
     return Padding(
@@ -118,28 +127,21 @@ class _NewTripSheetState extends State<_NewTripSheet> {
                 ),
               ),
               const SizedBox(height: 16),
-              DropdownButtonFormField<int>(
-                initialValue: _fund?.txId,
-                isExpanded: true,
-                dropdownColor: AppColors.surfaceBg,
-                style: text,
-                decoration: InputDecoration(labelText: s.pantryFund),
-                items: [
-                  for (final f in funds)
-                    DropdownMenuItem(
-                      value: f.txId,
-                      child: Text(
-                        '${f.description} · ${shortDate(s, f.date)} · '
-                        '${s.pantryFundFree(money(f.free))}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
+              if (_fund != null)
+                InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: s.pantryNextFund,
+                    prefixIcon: Icon(
+                      Icons.account_balance_wallet_outlined,
+                      color: AppColors.mintGreen,
                     ),
-                ],
-                onChanged:
-                    (id) => setState(
-                      () => _selectFund(funds.firstWhere((f) => f.txId == id)),
-                    ),
-              ),
+                  ),
+                  child: Text(
+                    '${_fund!.description} · ${shortDate(s, _fund!.date)}\n'
+                    '${s.pantryFundFree(money(_fund!.free))}',
+                    style: text,
+                  ),
+                ),
               const SizedBox(height: 12),
               CreatableField<PantryPlace>(
                 options: pantry.places,

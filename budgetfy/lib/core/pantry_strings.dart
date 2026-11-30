@@ -111,7 +111,7 @@ extension PantryStrings on Strings {
     'The reserved money is released. If it was closed, its receipt, stock and overage expense are removed too.',
   );
   String get pantryEditTrip =>
-      _t('Editar presupuesto y fecha', 'Edit budget and date');
+      _t('Editar fondo, monto y fecha', 'Edit fund, amount and date');
 
   // Sugerencias
   String get pantrySuggestTitle => _t('Básicos que tocan', 'Basics due');
@@ -262,4 +262,36 @@ extension PantryStrings on Strings {
     '$n ${n == 1 ? 'product expires' : 'products expire'} soon',
   );
   String get pantryRemoveExpiry => _t('Quitar fecha', 'Remove date');
+
+  // Fondo ligado
+  String pantryAdjusted(String from, String to) => _t(
+    'El monto del fondo cambió en Presupuesto: el presupuesto de esta despensa pasó de $from a $to.',
+    'The fund amount changed in Budget: this list went from $from to $to.',
+  );
+  String get pantryOk => _t('Entendido', 'Got it');
+  String get pantryNoFundNotice => _t(
+    'El fondo de esta despensa ya no está disponible (quedó pendiente o se borró). Asígnale otro para poder cerrarla.',
+    'This list\'s fund is no longer available (pending or deleted). Assign another one to close it.',
+  );
+  String get pantryAssignFund => _t('Asignar fondo', 'Assign fund');
+  String get pantryNoFundToAssign => _t(
+    'No hay fondos pagados con dinero libre. Marca como pagado un gasto de Despensa en Presupuesto.',
+    'There are no paid funds with free money. Mark a Groceries expense as paid in Budget.',
+  );
+  String get pantryNoFund => _t('Sin fondo', 'No fund');
+
+  // Lista de fondos
+  String get pantryFunds => _t('Fondos', 'Funds');
+  String get pantryNextFund =>
+      _t('Próximo fondo disponible', 'Next available fund');
+  String get pantryNext => _t('Siguiente', 'Next');
+  String get pantryFundPending => _t('Pendiente de pago', 'Not paid yet');
+  String get pantryFundUsedUp => _t('Usado', 'Used up');
+  String pantryFundOf(String used, String total) =>
+      _t('$used de $total', '$used of $total');
+  String pantryFundTrips(int n) => _t(
+    '$n ${n == 1 ? 'despensa' : 'despensas'}',
+    '$n ${n == 1 ? 'list' : 'lists'}',
+  );
+  String get pantryNoFunds => _t('Aún no hay fondos', 'No funds yet');
 }
