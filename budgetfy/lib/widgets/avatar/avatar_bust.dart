@@ -17,7 +17,7 @@ class AvatarBust extends StatelessWidget {
   /// Nivel financiero −3…+3. Aún sin uso: los estados llegan en otra fase.
   final int level;
 
-  const AvatarBust({super.key, this.size = 69, this.level = 0});
+  const AvatarBust({super.key, this.size = 90, this.level = 0});
 
   @override
   Widget build(BuildContext context) {
