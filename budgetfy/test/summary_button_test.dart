@@ -18,29 +18,35 @@ void main() {
   databaseFactory = databaseFactoryFfi;
   DatabaseService.fileName = 't_summary.db';
 
-  testWidgets('Resumen abre el resumen del periodo visible (semanal)',
-      (tester) async {
-    SharedPreferences.setMockInitialValues(
-        {'dash_period': 'weekly', 'dash_calendar': true});
+  testWidgets('Resumen abre el resumen del periodo visible (semanal)', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'dash_period': 'weekly',
+      'dash_calendar': true,
+    });
     final st = SettingsProvider();
     await st.load();
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MultiProvider(
-      providers: [
-        ChangeNotifierProvider.value(value: st),
-        ChangeNotifierProvider(create: (_) => FinanceProvider()),
-      ],
-      child: MaterialApp(theme: AppTheme.dark, home: const Dashboard()),
-    ));
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: st),
+          ChangeNotifierProvider(create: (_) => FinanceProvider()),
+        ],
+        child: MaterialApp(theme: AppTheme.dark, home: const Dashboard()),
+      ),
+    );
     await tester.pump();
 
     expect(find.byType(AvatarBust), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    final week =
-        const PeriodConfig(PeriodType.weekly).containing(DateTime.now());
+    final week = const PeriodConfig(
+      PeriodType.weekly,
+    ).containing(DateTime.now());
     final label = periodRangeLabel(Strings.es, week, PeriodType.weekly);
 
     await tester.tap(find.text('Resumen'));

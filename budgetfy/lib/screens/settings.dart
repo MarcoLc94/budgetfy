@@ -10,6 +10,7 @@ import '../core/app_strings.dart';
 import '../core/app_theme.dart';
 import '../providers/concept_provider.dart';
 import '../providers/finance_provider.dart';
+import '../providers/pantry_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/database_service.dart';
 import '../avatar/avatar_gender.dart';
@@ -370,6 +371,7 @@ class _BackupSectionState extends State<_BackupSection> {
       final n = await finance.importBackup(data);
       // El respaldo también trae su catálogo de conceptos.
       if (mounted) await context.read<ConceptProvider>().load();
+      if (mounted) await context.read<PantryProvider>().load();
       _snack(s.restoredCount(n));
     } catch (e) {
       _snack('${s.backupError}: $e', error: true);

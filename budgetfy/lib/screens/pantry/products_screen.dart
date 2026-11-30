@@ -1,0 +1,137 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../core/app_theme.dart';
+import '../../core/pantry_strings.dart';
+import '../../models/pantry.dart';
+import '../../providers/pantry_provider.dart';
+import '../../providers/settings_provider.dart';
+import '../../widgets/common/concept_dialog.dart' show normalizeForSearch;
+import 'pantry_widgets.dart';
+import 'product_sheet.dart';
+
+/// Catálogo de productos: buscar, crear, editar y eliminar.
+class ProductsScreen extends StatefulWidget {
+  const ProductsScreen({super.key});
+
+  @override
+  State<ProductsScreen> createState() => _ProductsScreenState();
+}
+
+class _ProductsScreenState extends State<ProductsScreen> {
+  final _query = TextEditingController();
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  Future<void> _delete(PantryProduct p) async {
+    final pantry = context.read<PantryProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final s = context.read<SettingsProvider>().strings;
+    final ok = await pantry.deleteProduct(p);
+    if (!ok) messenger.showSnackBar(SnackBar(content: Text(s.pantryInUse)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<SettingsProvider>().strings;
+    final pantry = context.watch<PantryProvider>();
+    final q = normalizeForSearch(_query.text);
+    final list =
+        pantry.products
+            .where((p) => q.isEmpty || normalizeForSearch(p.name).contains(q))
+            .toList();
+
+    return Scaffold(
+      backgroundColor: AppColors.darkBg,
+      appBar: pantryAppBar(context, s.pantryProducts),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: AppColors.primaryPurple,
+        foregroundColor: Colors.white,
+        onPressed:
+            () => showProductSheet(context, initialName: _query.text.trim()),
+        child: const Icon(Icons.add_rounded),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 90),
+        children: [
+          TextField(
+            controller: _query,
+            style: TextStyle(color: AppColors.textPrimary),
+            decoration: InputDecoration(
+              hintText: s.pantrySearchProduct,
+              prefixIcon: Icon(
+                Icons.search_rounded,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          if (pantry.products.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 40),
+              child: Text(
+                s.pantryNoProducts,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textSecondary),
+              ),
+            ),
+          for (final p in list)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: PantryCard(
+                onTap: () => showProductSheet(context, product: p),
+                padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            p.name,
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            [
+                              '${money(p.price)} / ${p.unit.symbol}',
+                              '${s.pantryUsualQty}: ${formatQty(p.usualQty)} ${p.unit.symbol}',
+                              if (p.isBasic) s.pantryEveryDays(p.cycleDays),
+                            ].join(' · '),
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (p.isBasic)
+                      Icon(
+                        Icons.event_repeat_rounded,
+                        size: 18,
+                        color: AppColors.lightPurple,
+                      ),
+                    IconButton(
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        color: AppColors.textSecondary,
+                      ),
+                      onPressed: () => _delete(p),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

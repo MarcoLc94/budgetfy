@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart' hide Transaction;
 import '../models/concept.dart';
 import '../models/recurring_series.dart';
 import '../models/transaction.dart';
+import 'pantry_service.dart';
 import 'recurrence.dart';
 
 class DatabaseService {
@@ -23,6 +24,9 @@ class DatabaseService {
     _db ??= await _init();
     return _db!;
   }
+
+  /// Conexión compartida (la usa también PantryService).
+  static Future<Database> get database => _database;
 
   static const _createTransactions = '''
     CREATE TABLE transactions(
@@ -86,13 +90,14 @@ class DatabaseService {
     final dbPath = join(await getDatabasesPath(), fileName);
     return openDatabase(
       dbPath,
-      version: 7,
+      version: 8,
       onCreate: (db, _) async {
         await db.execute(_createTransactions);
         await db.execute(_createSeries);
         await db.execute(_createGenerated);
         await db.execute(_createCategories);
         await _seedCategories(db);
+        await PantryService.createTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -122,6 +127,11 @@ class DatabaseService {
         }
         if (oldVersion < 7) {
           await db.execute(_createCategories);
+          await _seedCategories(db);
+        }
+        if (oldVersion < 8) {
+          // Módulo Despensa: sus tablas y el concepto "Despensa".
+          await PantryService.createTables(db);
           await _seedCategories(db);
         }
       },
@@ -653,6 +663,7 @@ class DatabaseService {
       'recurring_series': await db.query('recurring_series'),
       'recurring_generated': await db.query('recurring_generated'),
       'categories': await db.query('categories'),
+      for (final t in PantryService.tables) t: await db.query(t),
     };
   }
 
@@ -691,6 +702,9 @@ class DatabaseService {
       await txn.delete('recurring_series');
       await txn.delete('recurring_generated');
       await txn.delete('categories');
+      for (final t in PantryService.tables) {
+        await txn.delete(t);
+      }
       final batch = txn.batch();
       for (final t in txs) {
         batch.insert('transactions', t);
@@ -711,6 +725,12 @@ class DatabaseService {
           c,
           conflictAlgorithm: ConflictAlgorithm.ignore,
         );
+      }
+      // Respaldos anteriores a la despensa no traen estas tablas.
+      for (final t in PantryService.tables) {
+        for (final r in rows(t)) {
+          batch.insert(t, r);
+        }
       }
       await batch.commit(noResult: true);
       // Respaldos anteriores no traen conceptos: predeterminados + los usados.

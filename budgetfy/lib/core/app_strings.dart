@@ -88,6 +88,7 @@ const _categoryLabelsEn = {
   'Otro': 'Other',
   'Ahorro': 'Savings',
   'Comida': 'Food',
+  'Despensa': 'Groceries',
   'Transporte': 'Transport',
   'Vivienda': 'Housing',
   'Entretenimiento': 'Entertainment',

@@ -3,8 +3,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/app_theme.dart';
+import '../../core/pantry_strings.dart';
 import '../../providers/settings_provider.dart';
 import '../../screens/concepts.dart';
+import '../../screens/pantry/pantry_home.dart';
 import '../../screens/period_detail.dart';
 import '../../screens/profile.dart';
 import '../../screens/recurring_list.dart';
@@ -71,6 +73,7 @@ class _ModulesPanel extends StatelessWidget {
 
     final modules = <(IconData, String, Widget?)>[
       (Icons.account_balance_wallet_outlined, s.menuBudget, null),
+      (Icons.shopping_basket_outlined, s.pantry, const PantryHome()),
       (Icons.date_range_rounded, s.customPeriod, const PeriodDetail()),
       (Icons.repeat_rounded, s.recurring, const RecurringList()),
       (Icons.label_outline_rounded, s.concepts, const ConceptsScreen()),

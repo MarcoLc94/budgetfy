@@ -1,3 +1,4 @@
+import 'pantry.dart';
 import 'transaction.dart';
 
 /// Concepto (categoría) de ingreso o gasto. Los movimientos guardan el
@@ -22,9 +23,11 @@ class Concept {
     this.hidden = false,
   });
 
-  /// "Ahorro" tiene un significado especial (se separa del gasto), así que
-  /// no se puede ocultar ni renombrar.
-  bool get isLocked => !isIncome && name == kSavingsCategory;
+  /// "Ahorro" (se separa del gasto) y "Despensa" (sus gastos son los fondos
+  /// del módulo Despensa) tienen un significado especial: no se pueden
+  /// ocultar ni renombrar.
+  bool get isLocked =>
+      !isIncome && (name == kSavingsCategory || name == kPantryCategory);
 
   Map<String, dynamic> toMap() => {
     if (id != null) 'id': id,
@@ -59,6 +62,7 @@ const kDefaultIncomeCategories = [
 
 const kDefaultExpenseCategories = [
   'Comida',
+  kPantryCategory,
   'Transporte',
   'Vivienda',
   'Entretenimiento',

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/app_strings.dart';
 import '../core/app_theme.dart';
+import '../core/pantry_strings.dart';
+import '../models/pantry.dart';
 import '../models/concept.dart';
 import '../providers/concept_provider.dart';
 import '../providers/finance_provider.dart';
@@ -326,7 +328,11 @@ class _ConceptTile extends StatelessWidget {
                 tags.isEmpty && !c.isLocked
                     ? null
                     : Text(
-                      c.isLocked ? s.savingsLocked : tags.join(' · '),
+                      c.isLocked
+                          ? (c.name == kPantryCategory
+                              ? s.pantryLocked
+                              : s.savingsLocked)
+                          : tags.join(' · '),
                       style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 11,
