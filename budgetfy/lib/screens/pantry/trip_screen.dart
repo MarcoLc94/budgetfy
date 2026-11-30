@@ -92,6 +92,8 @@ class _TripScreenState extends State<TripScreen> {
       // En el súper lo normal es ver el precio real en el anaquel.
       real: shopping,
       confirmLabel: shopping ? _s.pantryPick : _s.add,
+      askExpiry: shopping && _pantry.isPerishable(p),
+      expiry: _pantry.suggestedExpiry(p, trip.date),
     );
     if (r == null) return;
     await _save(
@@ -103,9 +105,17 @@ class _TripScreenState extends State<TripScreen> {
         priceIsReal: r.real,
         bought: shopping,
         boughtQty: shopping ? r.qty : 0,
+        expiresOn: shopping ? r.expiry : null,
       ),
     );
   }
+
+  PantryProvider get _pantry => context.read<PantryProvider>();
+
+  /// Caducidad con la que se surte: la ya puesta o la sugerida.
+  DateTime? _expiryFor(PantryItem item, PantryProduct? p, PantryTrip trip) =>
+      item.expiresOn ??
+      (p == null ? null : _pantry.suggestedExpiry(p, trip.date));
 
   Future<void> _createProduct(String name) async {
     final p = await showProductSheet(context, initialName: name);
@@ -166,6 +176,8 @@ class _TripScreenState extends State<TripScreen> {
       real:
           shopping ? (item.bought ? item.priceIsReal : true) : item.priceIsReal,
       confirmLabel: shopping ? _s.pantryPick : _s.save,
+      askExpiry: shopping && _pantry.isPerishable(p),
+      expiry: _expiryFor(item, p, trip),
       removeLabel: shopping && item.bought ? _s.pantryUnpick : _s.delete,
       onRemove:
           () =>
@@ -181,6 +193,8 @@ class _TripScreenState extends State<TripScreen> {
             boughtQty: r.qty,
             price: r.price,
             priceIsReal: r.real,
+            expiresOn: r.expiry,
+            clearExpiry: r.expiry == null,
           )
           : item.copyWith(
             plannedQty: r.qty,
@@ -197,7 +211,15 @@ class _TripScreenState extends State<TripScreen> {
     await _save(
       item.bought
           ? item.copyWith(bought: false, boughtQty: 0)
-          : item.copyWith(bought: true, boughtQty: item.plannedQty),
+          : item.copyWith(
+            bought: true,
+            boughtQty: item.plannedQty,
+            expiresOn: _expiryFor(
+              item,
+              _pantry.product(item.productId),
+              _trip!,
+            ),
+          ),
     );
   }
 
@@ -755,6 +777,8 @@ class _ItemCard extends StatelessWidget {
                       ),
                     ),
                     PriceKindTag(real: item.priceIsReal),
+                    if (item.bought && item.expiresOn != null)
+                      ExpiryTag(date: item.expiresOn!),
                     if (planned)
                       Text(
                         '(${formatQty(item.plannedQty)} $unit)',
@@ -926,6 +950,8 @@ class _TicketLine extends StatelessWidget {
                       ),
                     ),
                     PriceKindTag(real: item.priceIsReal),
+                    if (item.bought && item.expiresOn != null)
+                      ExpiryTag(date: item.expiresOn!),
                   ],
                 ),
               ],

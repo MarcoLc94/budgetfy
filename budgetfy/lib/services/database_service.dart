@@ -90,7 +90,7 @@ class DatabaseService {
     final dbPath = join(await getDatabasesPath(), fileName);
     return openDatabase(
       dbPath,
-      version: 8,
+      version: 9,
       onCreate: (db, _) async {
         await db.execute(_createTransactions);
         await db.execute(_createSeries);
@@ -130,9 +130,13 @@ class DatabaseService {
           await _seedCategories(db);
         }
         if (oldVersion < 8) {
-          // Módulo Despensa: sus tablas y el concepto "Despensa".
+          // Módulo Despensa: sus tablas (ya con el esquema actual) y el
+          // concepto "Despensa".
           await PantryService.createTables(db);
           await _seedCategories(db);
+        } else if (oldVersion < 9) {
+          // Categorías, marcas y caducidad en la despensa.
+          await PantryService.migrateToV9(db);
         }
       },
     );
@@ -726,13 +730,17 @@ class DatabaseService {
           conflictAlgorithm: ConflictAlgorithm.ignore,
         );
       }
-      // Respaldos anteriores a la despensa no traen estas tablas.
+      // Respaldos anteriores a la despensa (o a sus categorías) no traen
+      // estas tablas.
       for (final t in PantryService.tables) {
         for (final r in rows(t)) {
           batch.insert(t, r);
         }
       }
       await batch.commit(noResult: true);
+      if (rows('pantry_categories').isEmpty) {
+        await PantryService.seedDefaultCategories(txn);
+      }
       // Respaldos anteriores no traen conceptos: predeterminados + los usados.
       if (categories.isEmpty) {
         await _seedCategories(txn);

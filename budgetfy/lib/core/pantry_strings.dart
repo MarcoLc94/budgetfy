@@ -204,4 +204,62 @@ extension PantryStrings on Strings {
     PantryUnit.ml => _t('Mililitro', 'Milliliter'),
     PantryUnit.pack => _t('Paquete', 'Pack'),
   };
+
+  // Categorías y marcas
+  String get pantryCategory => _t('Categoría', 'Category');
+  String get pantryCategories => _t('Categorías', 'Categories');
+  String get pantryNoCategory => _t('Sin categoría', 'No category');
+  String get pantryAllCategories => _t('Todas', 'All');
+  String get pantryBrand => _t('Marca', 'Brand');
+  String get pantryNoBrand => _t('Sin marca', 'No brand');
+  String get pantrySearchCategory =>
+      _t('Buscar o crear categoría', 'Search or create category');
+  String get pantrySearchBrand =>
+      _t('Buscar o crear marca', 'Search or create brand');
+  String get pantryNewCategory => _t('Nueva categoría', 'New category');
+  String get pantryEditCategory => _t('Editar categoría', 'Edit category');
+  String get pantryPerishable => _t('Perecedero', 'Perishable');
+  String get pantryPerishableHint => _t(
+    'Sus productos caducan: al surtirlos podrás poner la fecha de caducidad',
+    'Its products expire: you can set the expiry date when picking them',
+  );
+  String get pantryShelfLife => _t('Duran aprox.', 'Usually last');
+  String get pantryShelfLifeHint => _t(
+    'Para sugerir la caducidad (0 = no sugerir)',
+    'To suggest the expiry date (0 = none)',
+  );
+  String pantryCreatedOn(String d) => _t('Creada el $d', 'Created $d');
+  String pantryCatProducts(int n) => _t(
+    '$n ${n == 1 ? 'producto' : 'productos'}',
+    '$n ${n == 1 ? 'product' : 'products'}',
+  );
+  String pantryCatInStock(int n, int lots) => _t(
+    '$n en casa ($lots ${lots == 1 ? 'compra' : 'compras'})',
+    '$n at home ($lots ${lots == 1 ? 'purchase' : 'purchases'})',
+  );
+  String pantryCatSpent(String m) => _t('$m gastado', '$m spent');
+  String get pantryDeleteCategory =>
+      _t('Eliminar categoría', 'Delete category');
+  String pantryDeleteCategoryBody(int n) => _t(
+    n == 0 ? 'No tiene productos.' : 'Sus $n productos quedarán sin categoría.',
+    n == 0 ? 'It has no products.' : 'Its $n products will have no category.',
+  );
+  String get pantryCategoryDuplicate => _t(
+    'Ya existe una categoría con ese nombre',
+    'A category with that name already exists',
+  );
+
+  // Caducidad
+  String get pantryExpiry =>
+      _t('Caducidad (opcional)', 'Expiry date (optional)');
+  String get pantryNoExpiry => _t('Sin fecha de caducidad', 'No expiry date');
+  String pantryExpiresOn(String d) => _t('Caduca $d', 'Expires $d');
+  String pantryExpiredOn(String d) => _t('Caducó $d', 'Expired $d');
+  String get pantryExpiresToday => _t('Caduca hoy', 'Expires today');
+  String get pantryExpiringSoon => _t('Por caducar', 'Expiring soon');
+  String pantryExpiringCount(int n) => _t(
+    '$n ${n == 1 ? 'producto caduca' : 'productos caducan'} pronto',
+    '$n ${n == 1 ? 'product expires' : 'products expire'} soon',
+  );
+  String get pantryRemoveExpiry => _t('Quitar fecha', 'Remove date');
 }

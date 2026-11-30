@@ -46,6 +46,8 @@ class _ProductSheetState extends State<_ProductSheet> {
   late final _notes = TextEditingController(text: _p?.notes ?? '');
   late PantryUnit _unit = _p?.unit ?? PantryUnit.piece;
   late bool _basic = _p?.isBasic ?? false;
+  late int? _categoryId = _p?.categoryId;
+  late int? _brandId = _p?.brandId;
   String? _error;
   bool _saving = false;
 
@@ -75,6 +77,10 @@ class _ProductSheetState extends State<_ProductSheet> {
           isBasic: _basic,
           cycleDays: cycle.clamp(1, 365),
           notes: _notes.text.trim(),
+          categoryId: _categoryId,
+          brandId: _brandId,
+          clearCategory: _categoryId == null,
+          clearBrand: _brandId == null,
         ),
       );
       if (mounted) Navigator.pop(context, saved);
@@ -90,6 +96,7 @@ class _ProductSheetState extends State<_ProductSheet> {
   Widget build(BuildContext context) {
     final s = context.watch<SettingsProvider>().strings;
     final text = TextStyle(color: AppColors.textPrimary);
+    final pantry = context.watch<PantryProvider>();
     return Padding(
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
@@ -119,6 +126,30 @@ class _ProductSheetState extends State<_ProductSheet> {
                   errorText: _error,
                 ),
                 onChanged: (_) => setState(() => _error = null),
+              ),
+              const SizedBox(height: 12),
+              CatalogPicker<PantryCategory>(
+                label: s.pantryCategory,
+                emptyLabel: s.pantryNoCategory,
+                hint: s.pantrySearchCategory,
+                icon: Icons.category_outlined,
+                options: pantry.categories,
+                name: (c) => c.name,
+                selected: pantry.category(_categoryId),
+                onChanged: (c) => setState(() => _categoryId = c?.id),
+                create: pantry.categoryNamed,
+              ),
+              const SizedBox(height: 12),
+              CatalogPicker<PantryBrand>(
+                label: s.pantryBrand,
+                emptyLabel: s.pantryNoBrand,
+                hint: s.pantrySearchBrand,
+                icon: Icons.sell_outlined,
+                options: pantry.brands,
+                name: (b) => b.name,
+                selected: pantry.brand(_brandId),
+                onChanged: (b) => setState(() => _brandId = b?.id),
+                create: pantry.brandNamed,
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<PantryUnit>(

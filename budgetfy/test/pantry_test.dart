@@ -326,4 +326,125 @@ void main() {
     expect(stats.last.min, 95);
     expect(stats.last.avg, 97);
   });
+
+  group('categorías, marcas y caducidad', () {
+    test('crear por nombre no duplica y guarda la fecha de creación', () async {
+      final a = await PantryService.categoryNamed('Snacks');
+      final b = await PantryService.categoryNamed('  snacks ');
+      expect(b.id, a.id);
+      expect(a.perishable, isFalse);
+      expect(a.createdAt.year, DateTime.now().year);
+      final m1 = await PantryService.brandNamed('Bachoco');
+      final m2 = await PantryService.brandNamed('BACHOCO');
+      expect(m2.id, m1.id);
+    });
+
+    test('estadísticas por categoría y borrar deja sin categoría', () async {
+      await pantry.load();
+      final proteinas = pantry.categories.firstWhere(
+        (c) => c.name == 'Proteínas',
+      );
+      await pantry.saveProduct(
+        pantry.product(pollo.id!)!.copyWith(categoryId: proteinas.id),
+      );
+      await pantry.saveProduct(
+        pantry.product(huevo.id!)!.copyWith(categoryId: proteinas.id),
+      );
+      final fund = await addFund(1000);
+      final trip = await PantryService.createTrip(
+        PantryTrip(
+          fundTxId: fund,
+          placeId: walmart.id,
+          budget: 1000,
+          date: day,
+        ),
+      );
+      await PantryService.saveItem(
+        PantryItem(
+          tripId: trip.id!,
+          productId: pollo.id!,
+          plannedQty: 2,
+          price: 100,
+          bought: true,
+          boughtQty: 2,
+        ),
+      );
+      await pantry.closeTrip(trip.id!, overageDescription: 'x');
+      final st = pantry.statsOf(proteinas.id);
+      expect(st.products, 2);
+      expect(st.inStock, 1);
+      expect(st.lots, 1);
+      expect(st.spent, 200);
+      expect(pantry.statsOf(null).products, 0);
+
+      await pantry.deleteCategory(proteinas);
+      expect(pantry.product(pollo.id!)!.categoryId, isNull);
+      expect(pantry.statsOf(null).products, 2);
+    });
+
+    test('quitar categoría y marca al editar', () async {
+      await pantry.load();
+      final c = await pantry.categoryNamed('Carnes');
+      final b = await pantry.brandNamed('Bachoco');
+      await pantry.saveProduct(
+        pantry.product(pollo.id!)!.copyWith(categoryId: c.id, brandId: b.id),
+      );
+      expect(pantry.product(pollo.id!)!.brandId, b.id);
+      await pantry.saveProduct(
+        pantry
+            .product(pollo.id!)!
+            .copyWith(clearCategory: true, clearBrand: true),
+      );
+      expect(pantry.product(pollo.id!)!.categoryId, isNull);
+      expect(pantry.product(pollo.id!)!.brandId, isNull);
+    });
+
+    test(
+      'la caducidad surtida pasa al lote y se sugiere por categoría',
+      () async {
+        await pantry.load();
+        final lacteos = pantry.categories.firstWhere(
+          (c) => c.name == 'Lácteos',
+        );
+        final leche = await pantry.saveProduct(
+          PantryProduct(name: 'Leche', categoryId: lacteos.id, price: 28),
+        );
+        expect(pantry.isPerishable(leche), isTrue);
+        expect(pantry.isPerishable(pollo), isFalse);
+        // Lácteos traen 10 días de vida típica.
+        expect(pantry.suggestedExpiry(leche, day), DateTime(2026, 11, 25));
+
+        final fund = await addFund(500);
+        final trip = await PantryService.createTrip(
+          PantryTrip(
+            fundTxId: fund,
+            placeId: walmart.id,
+            budget: 500,
+            date: day,
+          ),
+        );
+        await PantryService.saveItem(
+          PantryItem(
+            tripId: trip.id!,
+            productId: leche.id!,
+            plannedQty: 2,
+            price: 28,
+            bought: true,
+            boughtQty: 2,
+            expiresOn: DateTime(2026, 11, 17),
+          ),
+        );
+        await pantry.closeTrip(trip.id!, overageDescription: 'x');
+        final lot = pantry.activeLots.single;
+        expect(lot.expiresOn, DateTime(2026, 11, 17));
+        expect(lot.daysToExpire(day), 2);
+        expect(pantry.expiringLots().single.id, lot.id);
+
+        await pantry.setLotExpiry(lot.id!, DateTime(2026, 11, 30));
+        expect(pantry.expiringLots(), isEmpty);
+        await pantry.setLotExpiry(lot.id!, null);
+        expect(pantry.activeLots.single.expiresOn, isNull);
+      },
+    );
+  });
 }

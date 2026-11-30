@@ -350,7 +350,10 @@ class QtyPrice {
   final double qty;
   final double price;
   final bool real;
-  const QtyPrice(this.qty, this.price, this.real);
+
+  /// Caducidad elegida (solo si se pidió con askExpiry).
+  final DateTime? expiry;
+  const QtyPrice(this.qty, this.price, this.real, [this.expiry]);
 }
 
 /// Hoja para capturar cantidad, precio por unidad y si el precio es real.
@@ -366,6 +369,8 @@ Future<QtyPrice?> showQtyPriceSheet(
   required String confirmLabel,
   String? removeLabel,
   VoidCallback? onRemove,
+  bool askExpiry = false,
+  DateTime? expiry,
 }) {
   return showModalBottomSheet<QtyPrice>(
     context: context,
@@ -385,6 +390,8 @@ Future<QtyPrice?> showQtyPriceSheet(
           confirmLabel: confirmLabel,
           removeLabel: removeLabel,
           onRemove: onRemove,
+          askExpiry: askExpiry,
+          expiry: expiry,
         ),
   );
 }
@@ -399,6 +406,8 @@ class _QtyPriceSheet extends StatefulWidget {
   final String confirmLabel;
   final String? removeLabel;
   final VoidCallback? onRemove;
+  final bool askExpiry;
+  final DateTime? expiry;
 
   const _QtyPriceSheet({
     required this.product,
@@ -410,6 +419,8 @@ class _QtyPriceSheet extends StatefulWidget {
     required this.confirmLabel,
     this.removeLabel,
     this.onRemove,
+    this.askExpiry = false,
+    this.expiry,
   });
 
   @override
@@ -422,6 +433,7 @@ class _QtyPriceSheetState extends State<_QtyPriceSheet> {
     text: widget.price == 0 ? '' : formatQty(widget.price),
   );
   late bool _real = widget.real;
+  late DateTime? _expiry = widget.expiry;
 
   @override
   void dispose() {
@@ -533,6 +545,13 @@ class _QtyPriceSheetState extends State<_QtyPriceSheet> {
               real: _real,
               onChanged: (v) => setState(() => _real = v),
             ),
+            if (widget.askExpiry) ...[
+              const SizedBox(height: 12),
+              ExpiryField(
+                value: _expiry,
+                onChanged: (d) => setState(() => _expiry = d),
+              ),
+            ],
             const SizedBox(height: 14),
             Row(
               children: [
@@ -559,7 +578,7 @@ class _QtyPriceSheetState extends State<_QtyPriceSheet> {
                     valid
                         ? () => Navigator.pop(
                           context,
-                          QtyPrice(_unit.round(q), p, _real),
+                          QtyPrice(_unit.round(q), p, _real, _expiry),
                         )
                         : null,
                 child: Text(widget.confirmLabel),
@@ -611,6 +630,167 @@ class SectionTitle extends StatelessWidget {
           if (trailing != null) trailing!,
         ],
       ),
+    );
+  }
+}
+
+/// Fecha de caducidad opcional: toca para elegirla, X para quitarla.
+class ExpiryField extends StatelessWidget {
+  final DateTime? value;
+  final ValueChanged<DateTime?> onChanged;
+  const ExpiryField({super.key, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<SettingsProvider>().strings;
+    return ListTile(
+      contentPadding: const EdgeInsets.only(left: 12, right: 4),
+      tileColor: AppColors.cardBg,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      leading: Icon(Icons.event_busy_outlined, color: Colors.orangeAccent),
+      title: Text(
+        s.pantryExpiry,
+        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+      ),
+      subtitle: Text(
+        value == null
+            ? s.pantryNoExpiry
+            : '${value!.day} ${s.monthsFull[value!.month - 1]} ${value!.year}',
+        style: TextStyle(color: AppColors.textPrimary),
+      ),
+      trailing:
+          value == null
+              ? Icon(Icons.edit_calendar_rounded, color: AppColors.lightPurple)
+              : IconButton(
+                tooltip: s.pantryRemoveExpiry,
+                icon: Icon(Icons.close_rounded, color: AppColors.textSecondary),
+                onPressed: () => onChanged(null),
+              ),
+      onTap: () async {
+        final now = DateTime.now();
+        final d = await showDatePicker(
+          context: context,
+          initialDate: value ?? now,
+          firstDate: DateTime(now.year - 1),
+          lastDate: DateTime(now.year + 5),
+        );
+        if (d != null) onChanged(d);
+      },
+    );
+  }
+}
+
+/// Elige un elemento de un catálogo (categoría, marca) o lo crea al
+/// escribirlo. Con algo elegido muestra una ficha con X para quitarlo.
+class CatalogPicker<T extends Object> extends StatelessWidget {
+  final String label;
+  final String emptyLabel;
+  final String hint;
+  final IconData icon;
+  final List<T> options;
+  final String Function(T) name;
+  final T? selected;
+  final ValueChanged<T?> onChanged;
+  final Future<T> Function(String) create;
+
+  const CatalogPicker({
+    super.key,
+    required this.label,
+    required this.emptyLabel,
+    required this.hint,
+    required this.icon,
+    required this.options,
+    required this.name,
+    required this.selected,
+    required this.onChanged,
+    required this.create,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (selected != null) {
+      return InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: Icon(icon, color: AppColors.lightPurple),
+          contentPadding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                name(selected as T),
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.close_rounded, color: AppColors.textSecondary),
+              onPressed: () => onChanged(null),
+            ),
+          ],
+        ),
+      );
+    }
+    return CreatableField<T>(
+      options: options,
+      label: name,
+      hint: hint,
+      helper: emptyLabel,
+      icon: icon,
+      clearOnSelect: true,
+      onSelected: onChanged,
+      onCreate: (text) async => onChanged(await create(text)),
+    );
+  }
+}
+
+/// "Caduca 3 dic" (naranja si faltan 3 días o menos, rojo si ya caducó).
+class ExpiryTag extends StatelessWidget {
+  final DateTime date;
+  final DateTime? today;
+  const ExpiryTag({super.key, required this.date, this.today});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<SettingsProvider>().strings;
+    final now = today ?? DateTime.now();
+    final days =
+        DateTime(
+          date.year,
+          date.month,
+          date.day,
+        ).difference(DateTime(now.year, now.month, now.day)).inDays;
+    final color =
+        days < 0
+            ? AppColors.expenseRed
+            : days <= 3
+            ? Colors.orangeAccent
+            : AppColors.textSecondary;
+    final text =
+        days < 0
+            ? s.pantryExpiredOn(shortDate(s, date))
+            : days == 0
+            ? s.pantryExpiresToday
+            : s.pantryExpiresOn(shortDate(s, date));
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.event_busy_outlined, size: 13, color: color),
+        const SizedBox(width: 3),
+        Text(
+          text,
+          style: TextStyle(
+            color: color,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
     );
   }
 }

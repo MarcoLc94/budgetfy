@@ -4,7 +4,9 @@ import 'package:budgetfy/models/transaction.dart';
 import 'package:budgetfy/providers/finance_provider.dart';
 import 'package:budgetfy/providers/pantry_provider.dart';
 import 'package:budgetfy/providers/settings_provider.dart';
+import 'package:budgetfy/screens/pantry/categories_screen.dart';
 import 'package:budgetfy/screens/pantry/inventory_screen.dart';
+import 'package:budgetfy/screens/pantry/products_screen.dart';
 import 'package:budgetfy/screens/pantry/pantry_home.dart';
 import 'package:budgetfy/screens/pantry/prices_screen.dart';
 import 'package:budgetfy/screens/pantry/trip_screen.dart';
@@ -53,9 +55,15 @@ Future<int> seed() async {
       cycleDays: 7,
     ),
   );
+  final proteinas = (await PantryService.getCategories()).firstWhere(
+    (c) => c.name == 'Proteínas',
+  );
+  final marca = await PantryService.brandNamed('Bachoco Selección Especial');
   final pollo = await PantryService.saveProduct(
-    const PantryProduct(
+    PantryProduct(
       name: 'Pechuga de pollo',
+      categoryId: proteinas.id,
+      brandId: marca.id,
       unit: PantryUnit.kg,
       price: 129.9,
     ),
@@ -85,6 +93,10 @@ Future<int> seed() async {
           priceIsReal: true,
           bought: close,
           boughtQty: close ? q : 0,
+          expiresOn:
+              close && p.id == pollo.id
+                  ? today.add(const Duration(days: 2))
+                  : null,
         ),
       );
     }
@@ -189,6 +201,25 @@ void main() {
       await pump(tester, const PricesScreen(), width);
       expect(tester.takeException(), isNull);
       expect(find.byIcon(Icons.emoji_events_rounded), findsWidgets);
+    });
+
+    testWidgets('productos y categorías sin desbordes a $width px', (
+      tester,
+    ) async {
+      await pump(tester, const ProductsScreen(), width);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Sin categoría'), findsWidgets);
+      expect(find.textContaining('Bachoco'), findsOneWidget);
+      await pump(tester, const CategoriesScreen(), width);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Aceites y grasas'), findsOneWidget);
+      expect(find.textContaining('Perecedero'), findsWidgets);
+    });
+
+    testWidgets('por caducar en mi despensa a $width px', (tester) async {
+      await pump(tester, const InventoryScreen(), width);
+      expect(tester.takeException(), isNull);
+      expect(find.text('POR CADUCAR'), findsOneWidget);
     });
   }
 }

@@ -7,6 +7,8 @@ import 'database_service.dart';
 class PantryService {
   /// Tablas del módulo, en el orden en que se respaldan.
   static const tables = [
+    'pantry_categories',
+    'pantry_brands',
     'pantry_places',
     'pantry_products',
     'pantry_trips',
@@ -31,7 +33,9 @@ class PantryService {
         usual_qty REAL NOT NULL DEFAULT 1,
         is_basic INTEGER NOT NULL DEFAULT 0,
         cycle_days INTEGER NOT NULL DEFAULT 7,
-        notes TEXT NOT NULL DEFAULT ''
+        notes TEXT NOT NULL DEFAULT '',
+        category_id INTEGER,
+        brand_id INTEGER
       )
     ''');
     await db.execute('''
@@ -57,7 +61,8 @@ class PantryService {
         price REAL NOT NULL,
         price_is_real INTEGER NOT NULL DEFAULT 0,
         bought INTEGER NOT NULL DEFAULT 0,
-        bought_qty REAL NOT NULL DEFAULT 0
+        bought_qty REAL NOT NULL DEFAULT 0,
+        expires_on TEXT
       )
     ''');
     await db.execute('''
@@ -69,7 +74,8 @@ class PantryService {
         remaining REAL NOT NULL,
         unit_price REAL NOT NULL,
         bought_at TEXT NOT NULL,
-        exhaust_on TEXT
+        exhaust_on TEXT,
+        expires_on TEXT
       )
     ''');
     await db.execute('''
@@ -82,6 +88,70 @@ class PantryService {
         date TEXT NOT NULL
       )
     ''');
+    await _createCatalogs(db);
+  }
+
+  static const _createCategories = '''
+    CREATE TABLE IF NOT EXISTS pantry_categories(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      perishable INTEGER NOT NULL DEFAULT 0,
+      shelf_life_days INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    )
+  ''';
+
+  static const _createBrands = '''
+    CREATE TABLE IF NOT EXISTS pantry_brands(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      created_at TEXT NOT NULL
+    )
+  ''';
+
+  /// Categorías iniciales (se pueden editar o borrar). Las perecederas
+  /// traen una vida típica para sugerir la caducidad.
+  static const _defaultCategories = [
+    ('Proteínas', true, 4),
+    ('Lácteos', true, 10),
+    ('Verduras', true, 7),
+    ('Frutas', true, 7),
+    ('Legumbres', false, 0),
+    ('Cereales', false, 0),
+    ('Aceites y grasas', false, 0),
+    ('Limpieza', false, 0),
+    ('Otros', false, 0),
+  ];
+
+  static Future<void> _createCatalogs(DatabaseExecutor db) async {
+    await db.execute(_createCategories);
+    await db.execute(_createBrands);
+    await seedDefaultCategories(db);
+  }
+
+  /// Inserta las categorías iniciales que falten.
+  static Future<void> seedDefaultCategories(DatabaseExecutor db) async {
+    final now = DateTime.now().toIso8601String();
+    for (final (name, perishable, days) in _defaultCategories) {
+      await db.insert('pantry_categories', {
+        'name': name,
+        'perishable': perishable ? 1 : 0,
+        'shelf_life_days': days,
+        'created_at': now,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+  }
+
+  /// v9: categorías, marcas y caducidad. Los productos existentes quedan sin
+  /// categoría y sin marca.
+  static Future<void> migrateToV9(DatabaseExecutor db) async {
+    await db.execute(
+      'ALTER TABLE pantry_products ADD COLUMN category_id INTEGER',
+    );
+    await db.execute('ALTER TABLE pantry_products ADD COLUMN brand_id INTEGER');
+    await db.execute('ALTER TABLE pantry_items ADD COLUMN expires_on TEXT');
+    await db.execute('ALTER TABLE pantry_lots ADD COLUMN expires_on TEXT');
+    await _createCatalogs(db);
   }
 
   static Future<Database> get _db => DatabaseService.database;
@@ -112,6 +182,153 @@ class PantryService {
     if (found.isNotEmpty) return PantryPlace.fromMap(found.first);
     final id = await db.insert('pantry_places', {'name': clean});
     return PantryPlace(id: id, name: clean);
+  }
+
+  // ─── Categorías y marcas ───────────────────────────────────────────────────
+
+  static Future<List<PantryCategory>> getCategories() async {
+    final db = await _db;
+    final rows = await db.query(
+      'pantry_categories',
+      orderBy: 'name COLLATE NOCASE',
+    );
+    return rows.map(PantryCategory.fromMap).toList();
+  }
+
+  /// Devuelve la categoría con ese nombre o la crea (solo con el nombre).
+  static Future<PantryCategory> categoryNamed(String name) async {
+    final db = await _db;
+    final clean = name.trim();
+    final found = await db.query(
+      'pantry_categories',
+      where: 'name = ? COLLATE NOCASE',
+      whereArgs: [clean],
+    );
+    if (found.isNotEmpty) return PantryCategory.fromMap(found.first);
+    final c = PantryCategory(name: clean, createdAt: DateTime.now());
+    final id = await db.insert('pantry_categories', c.toMap());
+    return PantryCategory.fromMap({...c.toMap(), 'id': id});
+  }
+
+  /// Guarda cambios de una categoría existente. [StateError] si el nombre ya
+  /// lo tiene otra.
+  static Future<void> updateCategory(PantryCategory c) async {
+    final db = await _db;
+    final dup = await db.query(
+      'pantry_categories',
+      where: 'name = ? COLLATE NOCASE AND id != ?',
+      whereArgs: [c.name.trim(), c.id],
+    );
+    if (dup.isNotEmpty) throw StateError('duplicate');
+    await db.update(
+      'pantry_categories',
+      c.toMap(),
+      where: 'id = ?',
+      whereArgs: [c.id],
+    );
+  }
+
+  /// Borra la categoría; sus productos quedan sin categoría.
+  static Future<void> deleteCategory(int id) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.update(
+        'pantry_products',
+        {'category_id': null},
+        where: 'category_id = ?',
+        whereArgs: [id],
+      );
+      await txn.delete('pantry_categories', where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  /// Números por categoría (clave null = sin categoría).
+  static Future<Map<int?, CategoryStats>> categoryStats({
+    DateTime? today,
+  }) async {
+    final db = await _db;
+    final day = _day(today ?? DateTime.now());
+    final products = await db.rawQuery(
+      'SELECT category_id AS c, COUNT(*) AS n FROM pantry_products GROUP BY category_id',
+    );
+    // Lotes vigentes: con algo restante y que no se dan por agotados.
+    final lots = await db.rawQuery(
+      '''
+      SELECT p.category_id AS c, COUNT(*) AS n,
+             COUNT(DISTINCT l.product_id) AS prods
+      FROM pantry_lots l JOIN pantry_products p ON p.id = l.product_id
+      WHERE l.remaining > 0 AND (l.exhaust_on IS NULL OR l.exhaust_on > ?)
+      GROUP BY p.category_id
+    ''',
+      [day],
+    );
+    final spent = await db.rawQuery('''
+      SELECT p.category_id AS c, SUM(i.bought_qty * i.price) AS s
+      FROM pantry_items i
+      JOIN pantry_trips t ON t.id = i.trip_id
+      JOIN pantry_products p ON p.id = i.product_id
+      WHERE t.status = 'closed' AND i.bought = 1
+      GROUP BY p.category_id
+    ''');
+    final out = <int?, CategoryStats>{};
+    CategoryStats get(int? c) => out[c] ?? const CategoryStats();
+    for (final r in products) {
+      final c = r['c'] as int?;
+      final g = get(c);
+      out[c] = CategoryStats(
+        products: r['n'] as int,
+        inStock: g.inStock,
+        lots: g.lots,
+        spent: g.spent,
+      );
+    }
+    for (final r in lots) {
+      final c = r['c'] as int?;
+      final g = get(c);
+      out[c] = CategoryStats(
+        products: g.products,
+        inStock: r['prods'] as int,
+        lots: r['n'] as int,
+        spent: g.spent,
+      );
+    }
+    for (final r in spent) {
+      final c = r['c'] as int?;
+      final g = get(c);
+      out[c] = CategoryStats(
+        products: g.products,
+        inStock: g.inStock,
+        lots: g.lots,
+        spent: _money((r['s'] as num?) ?? 0),
+      );
+    }
+    return out;
+  }
+
+  static Future<List<PantryBrand>> getBrands() async {
+    final db = await _db;
+    final rows = await db.query(
+      'pantry_brands',
+      orderBy: 'name COLLATE NOCASE',
+    );
+    return rows.map(PantryBrand.fromMap).toList();
+  }
+
+  static Future<PantryBrand> brandNamed(String name) async {
+    final db = await _db;
+    final clean = name.trim();
+    final found = await db.query(
+      'pantry_brands',
+      where: 'name = ? COLLATE NOCASE',
+      whereArgs: [clean],
+    );
+    if (found.isNotEmpty) return PantryBrand.fromMap(found.first);
+    final now = DateTime.now();
+    final id = await db.insert('pantry_brands', {
+      'name': clean,
+      'created_at': now.toIso8601String(),
+    });
+    return PantryBrand(id: id, name: clean, createdAt: now);
   }
 
   // ─── Productos ─────────────────────────────────────────────────────────────
@@ -457,6 +674,7 @@ class PantryService {
             remaining: i.boughtQty,
             unitPrice: i.price,
             boughtAt: trip.date,
+            expiresOn: i.expiresOn,
             exhaustOn:
                 cycle == null
                     ? null
@@ -572,6 +790,17 @@ class PantryService {
     await db.update(
       'pantry_lots',
       {'exhaust_on': null},
+      where: 'id = ?',
+      whereArgs: [lotId],
+    );
+  }
+
+  /// Cambia (o quita) la caducidad de un lote.
+  static Future<void> setLotExpiry(int lotId, DateTime? date) async {
+    final db = await _db;
+    await db.update(
+      'pantry_lots',
+      {'expires_on': date == null ? null : _day(date)},
       where: 'id = ?',
       whereArgs: [lotId],
     );

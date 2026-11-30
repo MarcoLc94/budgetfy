@@ -30,6 +30,9 @@ class PantrySuggestion {
 class PantryProvider extends ChangeNotifier {
   List<PantryProduct> _products = [];
   List<PantryPlace> _places = [];
+  List<PantryCategory> _categories = [];
+  List<PantryBrand> _brands = [];
+  Map<int?, CategoryStats> _categoryStats = {};
   List<PantryTrip> _trips = [];
   List<PantryFund> _funds = [];
   List<PantryLot> _lots = [];
@@ -45,6 +48,12 @@ class PantryProvider extends ChangeNotifier {
   bool get loaded => _loaded;
   List<PantryProduct> get products => List.unmodifiable(_products);
   List<PantryPlace> get places => List.unmodifiable(_places);
+  List<PantryCategory> get categories => List.unmodifiable(_categories);
+  List<PantryBrand> get brands => List.unmodifiable(_brands);
+
+  /// Números de la categoría (null = sin categoría).
+  CategoryStats statsOf(int? categoryId) =>
+      _categoryStats[categoryId] ?? const CategoryStats();
   List<PantryTrip> get trips => List.unmodifiable(_trips);
   List<PantryFund> get funds => List.unmodifiable(_funds);
   List<PantryLot> get lots => List.unmodifiable(_lots);
@@ -61,6 +70,9 @@ class PantryProvider extends ChangeNotifier {
       final monthStart = DateTime(today.year, today.month - 2, 1);
       _products = await PantryService.getProducts();
       _places = await PantryService.getPlaces();
+      _categories = await PantryService.getCategories();
+      _brands = await PantryService.getBrands();
+      _categoryStats = await PantryService.categoryStats(today: today);
       _trips = await PantryService.getTrips();
       _funds = await PantryService.getFunds();
       _lots = await PantryService.getLots();
@@ -91,6 +103,40 @@ class PantryProvider extends ChangeNotifier {
     }
     return null;
   }
+
+  PantryCategory? category(int? id) {
+    if (id == null) return null;
+    for (final c in _categories) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  PantryBrand? brand(int? id) {
+    if (id == null) return null;
+    for (final b in _brands) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
+
+  /// ¿El producto es de una categoría perecedera?
+  bool isPerishable(PantryProduct p) =>
+      category(p.categoryId)?.perishable ?? false;
+
+  /// Caducidad sugerida para lo comprado el día [bought] (null si no aplica).
+  DateTime? suggestedExpiry(PantryProduct p, DateTime bought) {
+    final c = category(p.categoryId);
+    if (c == null || !c.perishable || c.shelfLifeDays <= 0) return null;
+    return DateTime(bought.year, bought.month, bought.day + c.shelfLifeDays);
+  }
+
+  /// Lotes en casa que caducan en [days] días o menos (incluye caducados).
+  List<PantryLot> expiringLots({int days = 3}) =>
+      activeLots
+          .where((l) => (l.daysToExpire(today) ?? 1 << 30) <= days)
+          .toList()
+        ..sort((a, b) => a.expiresOn!.compareTo(b.expiresOn!));
 
   PantryPlace? place(int id) {
     for (final p in _places) {
@@ -196,10 +242,37 @@ class PantryProvider extends ChangeNotifier {
     return p;
   }
 
+  Future<PantryCategory> categoryNamed(String name) async {
+    final c = await PantryService.categoryNamed(name);
+    await load();
+    return c;
+  }
+
+  Future<void> updateCategory(PantryCategory c) async {
+    await PantryService.updateCategory(c);
+    await load();
+  }
+
+  Future<void> deleteCategory(PantryCategory c) async {
+    await PantryService.deleteCategory(c.id!);
+    await load();
+  }
+
+  Future<PantryBrand> brandNamed(String name) async {
+    final b = await PantryService.brandNamed(name);
+    _brands = await PantryService.getBrands();
+    notifyListeners();
+    return b;
+  }
+
+  Future<void> setLotExpiry(int lotId, DateTime? date) async {
+    await PantryService.setLotExpiry(lotId, date);
+    await load();
+  }
+
   Future<PantryProduct> saveProduct(PantryProduct p) async {
     final saved = await PantryService.saveProduct(p);
-    _products = await PantryService.getProducts();
-    notifyListeners();
+    await load();
     return saved;
   }
 

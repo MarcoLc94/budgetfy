@@ -7,6 +7,7 @@ import '../../providers/pantry_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../widgets/common/concept_dialog.dart' show normalizeForSearch;
 import 'pantry_widgets.dart';
+import 'categories_screen.dart';
 import 'product_sheet.dart';
 
 /// Catálogo de productos: buscar, crear, editar y eliminar.
@@ -19,6 +20,9 @@ class ProductsScreen extends StatefulWidget {
 
 class _ProductsScreenState extends State<ProductsScreen> {
   final _query = TextEditingController();
+
+  /// Filtro: null = todas, -1 = sin categoría, otro = esa categoría.
+  int? _filter;
 
   @override
   void dispose() {
@@ -42,11 +46,41 @@ class _ProductsScreenState extends State<ProductsScreen> {
     final list =
         pantry.products
             .where((p) => q.isEmpty || normalizeForSearch(p.name).contains(q))
+            .where(
+              (p) =>
+                  _filter == null ||
+                  (_filter == -1
+                      ? p.categoryId == null
+                      : p.categoryId == _filter),
+            )
             .toList();
+    final hasUncategorized = pantry.products.any((p) => p.categoryId == null);
+
+    Widget chip(int? value, String label) => Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: _filter == value,
+        onSelected: (_) => setState(() => _filter = value),
+      ),
+    );
 
     return Scaffold(
       backgroundColor: AppColors.darkBg,
-      appBar: pantryAppBar(context, s.pantryProducts),
+      appBar: pantryAppBar(
+        context,
+        s.pantryProducts,
+        actions: [
+          TextButton.icon(
+            onPressed:
+                () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const CategoriesScreen()),
+                ),
+            icon: const Icon(Icons.category_outlined, size: 18),
+            label: Text(s.pantryCategories),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
         backgroundColor: AppColors.primaryPurple,
         foregroundColor: Colors.white,
@@ -69,7 +103,19 @@ class _ProductsScreenState extends State<ProductsScreen> {
             ),
             onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                chip(null, s.pantryAllCategories),
+                for (final c in pantry.categories)
+                  if (pantry.statsOf(c.id).products > 0) chip(c.id, c.name),
+                if (hasUncategorized) chip(-1, s.pantryNoCategory),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
           if (pantry.products.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 40),
@@ -99,6 +145,19 @@ class _ProductsScreenState extends State<ProductsScreen> {
                             ),
                           ),
                           const SizedBox(height: 3),
+                          Text(
+                            [
+                              pantry.category(p.categoryId)?.name ??
+                                  s.pantryNoCategory,
+                              if (pantry.brand(p.brandId) != null)
+                                pantry.brand(p.brandId)!.name,
+                            ].join(' · '),
+                            style: TextStyle(
+                              color: AppColors.lightPurple,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           Text(
                             [
                               '${money(p.price)} / ${p.unit.symbol}',

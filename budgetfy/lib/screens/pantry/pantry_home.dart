@@ -119,6 +119,37 @@ class _PantryHomeState extends State<PantryHome> {
                         ),
                       ],
                     ),
+                    if (pantry.expiringLots().isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      PantryCard(
+                        onTap: () => _open(const InventoryScreen()),
+                        borderColor: Colors.orangeAccent.withValues(alpha: 0.6),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.event_busy_outlined,
+                              color: Colors.orangeAccent,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                s.pantryExpiringCount(
+                                  pantry.expiringLots().length,
+                                ),
+                                style: TextStyle(
+                                  color: AppColors.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: AppColors.textSecondary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     if (pantry.pendingFunds.isNotEmpty) ...[
                       SectionTitle(s.pantryPendingFunds),
                       for (final f in pantry.pendingFunds)

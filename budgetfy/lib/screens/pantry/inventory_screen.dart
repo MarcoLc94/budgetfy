@@ -28,6 +28,20 @@ class InventoryScreen extends StatelessWidget {
           ..sort(
             (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
           );
+    // Agrupa por categoría (las sin categoría al final).
+    final groups = <int?, List<PantryProduct>>{};
+    for (final p in products) {
+      groups.putIfAbsent(p.categoryId, () => []).add(p);
+    }
+    final groupKeys =
+        groups.keys.toList()..sort((a, b) {
+          if (a == null) return 1;
+          if (b == null) return -1;
+          return (pantry.category(a)?.name ?? '').toLowerCase().compareTo(
+            (pantry.category(b)?.name ?? '').toLowerCase(),
+          );
+        });
+    final expiring = pantry.expiringLots();
     final assumed = pantry.assumedEmptyLots;
     final waste = pantry.wasteInMonth(pantry.today);
 
@@ -62,6 +76,37 @@ class InventoryScreen extends StatelessWidget {
                 ],
               ),
             ),
+          if (expiring.isNotEmpty) ...[
+            SectionTitle(s.pantryExpiringSoon),
+            for (final l in expiring)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: PantryCard(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  borderColor: Colors.orangeAccent.withValues(alpha: 0.5),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${pantry.product(l.productId)?.name ?? '—'} · '
+                          '${formatQty(l.remaining)} ${pantry.product(l.productId)?.unit.symbol ?? ''}',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ExpiryTag(date: l.expiresOn!, today: pantry.today),
+                    ],
+                  ),
+                ),
+              ),
+          ],
           if (assumed.isNotEmpty) ...[
             SectionTitle(s.pantryAssumedEmpty),
             Padding(
@@ -80,7 +125,7 @@ class InventoryScreen extends StatelessWidget {
                 child: _AssumedCard(lot: l),
               ),
           ],
-          SectionTitle(s.pantryInHome),
+          if (products.isEmpty) SectionTitle(s.pantryInHome),
           if (products.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 40),
@@ -90,11 +135,16 @@ class InventoryScreen extends StatelessWidget {
                 style: TextStyle(color: AppColors.textSecondary),
               ),
             ),
-          for (final p in products)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _StockCard(product: p, lots: byProduct[p.id]!),
+          for (final key in groupKeys) ...[
+            SectionTitle(
+              '${pantry.category(key)?.name ?? s.pantryNoCategory} · ${groups[key]!.length}',
             ),
+            for (final p in groups[key]!)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _StockCard(product: p, lots: byProduct[p.id]!),
+              ),
+          ],
         ],
       ),
     );
@@ -105,6 +155,18 @@ class _StockCard extends StatelessWidget {
   final PantryProduct product;
   final List<PantryLot> lots;
   const _StockCard({required this.product, required this.lots});
+
+  Future<void> _editExpiry(BuildContext context, PantryLot lot) async {
+    final pantry = context.read<PantryProvider>();
+    final now = pantry.today;
+    final d = await showDatePicker(
+      context: context,
+      initialDate: lot.expiresOn ?? now,
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 5),
+    );
+    if (d != null) await pantry.setLotExpiry(lot.id!, d);
+  }
 
   Future<void> _out(BuildContext context, PantryMoveKind kind) async {
     final pantry = context.read<PantryProvider>();
@@ -163,6 +225,10 @@ class _StockCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<SettingsProvider>().strings;
     final total = lots.fold(0.0, (a, l) => a + l.remaining);
+    final pantry = context.watch<PantryProvider>();
+    final brand = pantry.brand(product.brandId)?.name;
+    final showLots =
+        pantry.isPerishable(product) || lots.any((l) => l.expiresOn != null);
     final newest = lots.last;
     final runsOut = lots
         .map((l) => l.exhaustOn)
@@ -198,11 +264,51 @@ class _StockCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             [
-              s.pantryBoughtOn(shortDate(s, newest.boughtAt)),
+              if (brand != null) brand,
+              if (!showLots) s.pantryBoughtOn(shortDate(s, newest.boughtAt)),
               if (runsOut != null) s.pantryRunsOut(shortDate(s, runsOut)),
             ].join(' · '),
             style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
           ),
+          if (showLots)
+            for (final l in lots)
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _editExpiry(context, l),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${formatQty(l.remaining)} ${product.unit.symbol} · '
+                          '${s.pantryBoughtOn(shortDate(s, l.boughtAt))}',
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                      if (l.expiresOn != null)
+                        ExpiryTag(date: l.expiresOn!, today: pantry.today)
+                      else
+                        Text(
+                          s.pantryNoExpiry,
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.edit_calendar_rounded,
+                        size: 16,
+                        color: AppColors.lightPurple,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
           const SizedBox(height: 8),
           Row(
             children: [
