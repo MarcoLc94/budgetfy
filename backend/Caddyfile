@@ -1,0 +1,8 @@
+# Caddy obtiene y renueva el certificado HTTPS de Let's Encrypt solo.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy api:8080 {
+		# SSE (/v1/events): no guardar en búfer.
+		flush_interval -1
+	}
+}
