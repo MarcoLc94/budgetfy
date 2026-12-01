@@ -38,34 +38,23 @@ class _SplashState extends State<Splash> {
 
   @override
   Widget build(BuildContext context) {
+    // El logo trae fondo blanco: la pantalla también, para que se integre.
     return Scaffold(
-      backgroundColor: Colors.black12,
+      backgroundColor: Colors.white,
       body: Center(
         child: AnimatedOpacity(
           opacity: _visible ? 1.0 : 0.0,
           duration: const Duration(milliseconds: 800),
           curve: Curves.easeOut,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Image.asset('assets/logo/wallet_logo.png', width: 200),
-              const SizedBox(height: 8),
-              const Text(
-                'Mi presupuesto',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 38,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.5,
-                  shadows: [Shadow(color: Colors.white54, blurRadius: 18)],
-                ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Image.asset(
+                'assets/logo/mipresupuesto_logo.png',
+                semanticLabel: 'Mi presupuesto',
               ),
-              const SizedBox(height: 4),
-              const Text(
-                'Gestiona tus presupuestos',
-                style: TextStyle(color: Color(0xFF7FD1B0), fontSize: 16),
-              ),
-            ],
+            ),
           ),
         ),
       ),
