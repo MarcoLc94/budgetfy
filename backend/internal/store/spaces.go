@@ -10,10 +10,11 @@ import (
 )
 
 type Member struct {
-	UserID string `json:"user_id"`
-	Email  string `json:"email"`
-	Name   string `json:"name"`
-	Role   string `json:"role"`
+	UserID   string `json:"user_id"`
+	Username string `json:"username"`
+	Email    string `json:"email"`
+	Name     string `json:"name"`
+	Role     string `json:"role"`
 }
 
 type Space struct {
@@ -64,7 +65,7 @@ func (s Store) ListSpaces(ctx context.Context, userID string) ([]Space, error) {
 
 func (s Store) members(ctx context.Context, spaceID string) ([]Member, error) {
 	rows, err := s.DB.Query(ctx, `
-		SELECT u.id, u.email, u.name, m.role
+		SELECT u.id, COALESCE(u.username, ''), u.email, u.name, m.role
 		FROM space_members m JOIN users u ON u.id = m.user_id
 		WHERE m.space_id = $1 ORDER BY m.joined_at`, spaceID)
 	if err != nil {
@@ -72,7 +73,7 @@ func (s Store) members(ctx context.Context, spaceID string) ([]Member, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Member, error) {
 		var m Member
-		err := r.Scan(&m.UserID, &m.Email, &m.Name, &m.Role)
+		err := r.Scan(&m.UserID, &m.Username, &m.Email, &m.Name, &m.Role)
 		return m, err
 	})
 }

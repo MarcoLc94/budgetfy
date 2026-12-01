@@ -419,3 +419,131 @@ func TestDeleteAccountRemovesData(t *testing.T) {
 		t.Fatal("la cuenta nueva trae datos viejos")
 	}
 }
+
+func TestUsernames(t *testing.T) {
+	e := setup(t)
+	a, b := e.login("ana"), e.login("beto")
+	var out struct{ Username string }
+	if c := e.do("PUT", "/v1/me/username", a.AccessToken, map[string]string{"username": "@Ana_1"}, &out); c != 200 || out.Username != "ana_1" {
+		t.Fatalf("username: %d %q", c, out.Username)
+	}
+	if c := e.do("PUT", "/v1/me/username", b.AccessToken, map[string]string{"username": "ANA_1"}, nil); c != 409 {
+		t.Fatalf("username repetido: %d", c)
+	}
+	for _, bad := range []string{"ab", "con espacio", ".punto", "ñandú", strings.Repeat("x", 21)} {
+		if c := e.do("PUT", "/v1/me/username", b.AccessToken, map[string]string{"username": bad}, nil); c != 400 {
+			t.Errorf("%q debió rechazarse: %d", bad, c)
+		}
+	}
+	var found store.PublicUser
+	if c := e.do("GET", "/v1/users/@ana_1", b.AccessToken, nil, &found); c != 200 || found.ID != a.User.ID {
+		t.Fatalf("buscar: %d %+v", c, found)
+	}
+	var me store.User
+	e.do("GET", "/v1/me", a.AccessToken, nil, &me)
+	if me.Username != "ana_1" {
+		t.Fatalf("/me sin username: %+v", me)
+	}
+}
+
+func TestInviteByUsername(t *testing.T) {
+	e := setup(t)
+	a, b, c := e.login("ana"), e.login("beto"), e.login("carla")
+	e.do("PUT", "/v1/me/username", a.AccessToken, map[string]string{"username": "ana"}, nil)
+	e.do("PUT", "/v1/me/username", b.AccessToken, map[string]string{"username": "beto"}, nil)
+	e.do("PUT", "/v1/me/username", c.AccessToken, map[string]string{"username": "carla"}, nil)
+	var sp store.Space
+	e.do("POST", "/v1/spaces", a.AccessToken, map[string]string{"name": "Despensa"}, &sp)
+	e.push(a.AccessToken, "tel-ana", change(sp.ID, id1, e.now, `{"name":"Huevo"}`))
+
+	// Beto escucha avisos para ver que le llega la invitación.
+	req, _ := http.NewRequest("GET", e.srv.URL+"/v1/events", nil)
+	req.Header.Set("Authorization", "Bearer "+b.AccessToken)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	lines := make(chan string, 10)
+	go func() {
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
+	<-lines
+
+	path := "/v1/spaces/" + sp.ID + "/members"
+	if code := e.do("POST", path, b.AccessToken, map[string]string{"username": "carla"}, nil); code != 403 {
+		t.Fatalf("invitar sin ser dueño: %d", code)
+	}
+	if code := e.do("POST", path, a.AccessToken, map[string]string{"username": "ana"}, nil); code != 403 {
+		t.Fatalf("invitarse a sí mismo: %d", code)
+	}
+	if code := e.do("POST", path, a.AccessToken, map[string]string{"username": "nadie"}, nil); code != 404 {
+		t.Fatalf("usuario inexistente: %d", code)
+	}
+	var inv store.MemberInvite
+	if code := e.do("POST", path, a.AccessToken, map[string]string{"username": "@Beto"}, &inv); code != 201 {
+		t.Fatalf("invitar: %d", code)
+	}
+	// Repetir la invitación devuelve la misma.
+	var again store.MemberInvite
+	e.do("POST", path, a.AccessToken, map[string]string{"username": "beto"}, &again)
+	if again.ID != inv.ID {
+		t.Fatal("se duplicó la invitación pendiente")
+	}
+	timeout := time.After(3 * time.Second)
+wait:
+	for {
+		select {
+		case l := <-lines:
+			if l == "event: invite" {
+				break wait
+			}
+		case <-timeout:
+			t.Fatal("no llegó el aviso de invitación")
+		}
+	}
+
+	// Pendiente: aún no es miembro.
+	if r := e.push(b.AccessToken, "tel-beto", change(sp.ID, id2, e.now, `{}`)); r[0].Status != "forbidden" {
+		t.Fatalf("escribe antes de aceptar: %+v", r)
+	}
+	var pending struct{ Invites []store.MemberInvite }
+	e.do("GET", "/v1/member-invites", b.AccessToken, nil, &pending)
+	if len(pending.Invites) != 1 || pending.Invites[0].From.Username != "ana" || pending.Invites[0].SpaceName != "Despensa" {
+		t.Fatalf("pendientes: %+v", pending)
+	}
+	// Ana no puede aceptar por Beto.
+	if code := e.do("POST", "/v1/member-invites/"+inv.ID+"/accept", a.AccessToken, nil, nil); code != 404 {
+		t.Fatalf("aceptar ajena: %d", code)
+	}
+	if code := e.do("POST", "/v1/member-invites/"+inv.ID+"/accept", b.AccessToken, nil, nil); code != 200 {
+		t.Fatalf("aceptar: %d", code)
+	}
+	if got := e.pull(b.AccessToken, nil, 0); len(got.Changes) != 1 {
+		t.Fatalf("beto no ve la despensa: %+v", got.Changes)
+	}
+	if code := e.do("POST", path, a.AccessToken, map[string]string{"username": "beto"}, nil); code != 409 {
+		t.Fatalf("invitar a quien ya es miembro: %d", code)
+	}
+
+	// Carla rechaza: no entra.
+	var invC store.MemberInvite
+	e.do("POST", path, a.AccessToken, map[string]string{"username": "carla"}, &invC)
+	if code := e.do("POST", "/v1/member-invites/"+invC.ID+"/decline", c.AccessToken, nil, nil); code != 200 {
+		t.Fatalf("rechazar: %d", code)
+	}
+	if r := e.push(c.AccessToken, "tel-carla", change(sp.ID, id3, e.now, `{}`)); r[0].Status != "forbidden" {
+		t.Fatalf("carla entró tras rechazar: %+v", r)
+	}
+	e.do("GET", "/v1/member-invites", c.AccessToken, nil, &pending)
+	if len(pending.Invites) != 0 {
+		t.Fatal("la invitación rechazada sigue pendiente")
+	}
+	// Responder dos veces no hace nada.
+	if code := e.do("POST", "/v1/member-invites/"+invC.ID+"/accept", c.AccessToken, nil, nil); code != 404 {
+		t.Fatalf("aceptar tras rechazar: %d", code)
+	}
+}

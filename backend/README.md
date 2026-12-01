@@ -58,8 +58,8 @@ servicios* → *Credenciales*:
    correo de soporte.
 2. **ID de cliente OAuth → Aplicación web**. Su *Client ID* va en
    `GOOGLE_CLIENT_IDS` y en la app como `serverClientId`.
-3. **ID de cliente OAuth → Android**: paquete `com.example.budgetfy` (o el
-   definitivo) y el **SHA-1** de la llave con la que firmas el APK:
+3. **ID de cliente OAuth → Android**: paquete `com.marcolc94.budgetfy` y el
+   **SHA-1** de la llave con la que firmas el APK:
    ```bash
    keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey \
      -storepass android | grep SHA1
@@ -115,11 +115,17 @@ docker compose exec -T db pg_restore -U budgetfy -d budgetfy --clean < backups/b
 | DELETE | `/v1/me` | Bearer | Borra cuenta y datos |
 | POST | `/v1/sync/push` | Bearer | `{device_id, changes[]}` → estado por cambio |
 | POST | `/v1/sync/pull` | Bearer | `{cursors, limit}` → cambios + cursores |
-| GET | `/v1/events` | Bearer | SSE: `event: change` con `{space_id, seq}` |
+| GET | `/v1/events` | Bearer | SSE: `change` (`{space_id, seq}`) e `invite` |
 | GET | `/v1/spaces` | Bearer | Espacios y miembros |
 | POST | `/v1/spaces` | Bearer | `{name}` → espacio compartido |
 | POST | `/v1/spaces/{id}/invites` | Bearer | Código de invitación (7 días, 5 usos) |
-| POST | `/v1/invites/{code}/accept` | Bearer | Unirse al espacio |
+| POST | `/v1/invites/{code}/accept` | Bearer | Unirse al espacio con código |
+| PUT | `/v1/me/username` | Bearer | `{username}` → elegir @usuario |
+| GET | `/v1/users/{username}` | Bearer | Buscar a alguien por @usuario |
+| POST | `/v1/spaces/{id}/members` | Bearer | `{username}` → invitar (queda pendiente) |
+| GET | `/v1/member-invites` | Bearer | Invitaciones que me hicieron |
+| POST | `/v1/member-invites/{id}/accept` | Bearer | Aceptar (entra como editor) |
+| POST | `/v1/member-invites/{id}/decline` | Bearer | Rechazar |
 | DELETE | `/v1/spaces/{id}/members/{user}` | Bearer | Quitar miembro / salirse |
 
 La sesión devuelve `access_token` (15 min), `access_expires_at`,

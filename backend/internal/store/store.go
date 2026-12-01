@@ -26,6 +26,7 @@ type User struct {
 	ID              string    `json:"id"`
 	Email           string    `json:"email"`
 	Name            string    `json:"name"`
+	Username        string    `json:"username"`
 	PersonalSpaceID string    `json:"personal_space_id"`
 	CreatedAt       time.Time `json:"created_at"`
 }
@@ -39,9 +40,9 @@ func (s Store) UpsertGoogleUser(ctx context.Context, id auth.GoogleIdentity) (Us
 			INSERT INTO users (google_sub, email, name) VALUES ($1, $2, $3)
 			ON CONFLICT (google_sub) DO UPDATE SET email = EXCLUDED.email,
 				name = CASE WHEN EXCLUDED.name = '' THEN users.name ELSE EXCLUDED.name END
-			RETURNING id, email, name, created_at`,
+			RETURNING id, email, name, COALESCE(username, ''), created_at`,
 			id.Subject, id.Email, id.Name,
-		).Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt); err != nil {
+		).Scan(&u.ID, &u.Email, &u.Name, &u.Username, &u.CreatedAt); err != nil {
 			return err
 		}
 		err := tx.QueryRow(ctx,
@@ -65,10 +66,11 @@ func (s Store) UpsertGoogleUser(ctx context.Context, id auth.GoogleIdentity) (Us
 func (s Store) GetUser(ctx context.Context, userID string) (User, error) {
 	var u User
 	err := s.DB.QueryRow(ctx, `
-		SELECT u.id, u.email, u.name, u.created_at, COALESCE(p.id::text, '')
+		SELECT u.id, u.email, u.name, COALESCE(u.username, ''), u.created_at,
+		       COALESCE(p.id::text, '')
 		FROM users u LEFT JOIN spaces p ON p.owner_id = u.id AND p.kind = 'personal'
 		WHERE u.id = $1`, userID,
-	).Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.PersonalSpaceID)
+	).Scan(&u.ID, &u.Email, &u.Name, &u.Username, &u.CreatedAt, &u.PersonalSpaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrNotFound
 	}

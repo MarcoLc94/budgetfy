@@ -37,7 +37,7 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) {
 	}
 	for spaceID, seq := range touched {
 		if members, err := s.Store.MemberIDs(r.Context(), spaceID); err == nil {
-			s.Hub.Publish(members, hub.Event{SpaceID: spaceID, Seq: seq})
+			s.Hub.Publish(members, hub.Event{Type: "change", SpaceID: spaceID, Seq: seq})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"results": results})
@@ -93,7 +93,11 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, ": ping\n\n")
 		case ev := <-ch:
 			b, _ := json.Marshal(ev)
-			fmt.Fprintf(w, "event: change\ndata: %s\n\n", b)
+			typ := ev.Type
+			if typ == "" {
+				typ = "change"
+			}
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", typ, b)
 		}
 		flusher.Flush()
 	}
@@ -155,7 +159,7 @@ func (s *Server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if members, err := s.Store.MemberIDs(r.Context(), spaceID); err == nil {
-		s.Hub.Publish(members, hub.Event{SpaceID: spaceID})
+		s.Hub.Publish(members, hub.Event{Type: "change", SpaceID: spaceID})
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"space_id": spaceID})
 }

@@ -59,6 +59,12 @@ func (s *Server) Routes() http.Handler {
 			r.Post("/spaces/{id}/invites", s.createInvite)
 			r.Delete("/spaces/{id}/members/{user}", s.removeMember)
 			r.Post("/invites/{code}/accept", s.acceptInvite)
+			r.Put("/me/username", s.setUsername)
+			r.Get("/users/{username}", s.findUser)
+			r.Post("/spaces/{id}/members", s.inviteUser)
+			r.Get("/member-invites", s.pendingInvites)
+			r.Post("/member-invites/{id}/accept", s.answerInvite(true))
+			r.Post("/member-invites/{id}/decline", s.answerInvite(false))
 		})
 	})
 	// SSE va fuera del Timeout: es una conexión larga.
@@ -142,6 +148,10 @@ func (s *Server) storeErr(w http.ResponseWriter, r *http.Request, err error) {
 		writeErr(w, http.StatusNotFound, "no encontrado")
 	case errors.Is(err, store.ErrForbidden):
 		writeErr(w, http.StatusForbidden, "sin permiso")
+	case errors.Is(err, store.ErrUsernameTaken), errors.Is(err, store.ErrAlreadyMember):
+		writeErr(w, http.StatusConflict, err.Error())
+	case errors.Is(err, store.ErrUsernameInvalid):
+		writeErr(w, http.StatusBadRequest, err.Error())
 	default:
 		s.Log.Error("error interno", "path", r.URL.Path, "err", err)
 		writeErr(w, http.StatusInternalServerError, "error interno")

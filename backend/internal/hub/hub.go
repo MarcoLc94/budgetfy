@@ -4,9 +4,12 @@ package hub
 
 import "sync"
 
+// Event: "change" (cambió un espacio: hacer pull) o "invite" (te invitaron
+// a un espacio).
 type Event struct {
+	Type    string `json:"type"`
 	SpaceID string `json:"space_id"`
-	Seq     int64  `json:"seq"`
+	Seq     int64  `json:"seq,omitempty"`
 }
 
 type Hub struct {
