@@ -1,0 +1,15 @@
+# Railway: construye con el Dockerfile y revisa /healthz antes de dar de
+# alta cada despliegue. Variables a definir en el servicio:
+#   DATABASE_URL       = ${{Postgres.DATABASE_URL}}   (referencia al Postgres de Railway)
+#   JWT_SECRET         = (openssl rand -base64 48)
+#   GOOGLE_CLIENT_IDS  = <Web client ID>.apps.googleusercontent.com
+# Railway define PORT solo.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/healthz"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

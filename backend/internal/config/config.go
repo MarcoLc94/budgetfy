@@ -24,7 +24,8 @@ type Config struct {
 
 func Load() (Config, error) {
 	c := Config{
-		Addr:        env("ADDR", ":8080"),
+		// ADDR explícito, o el PORT que asignan plataformas como Railway.
+		Addr:        env("ADDR", ":"+env("PORT", "8080")),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
 		JWTSecret:   []byte(os.Getenv("JWT_SECRET")),
 		AccessTTL:   15 * time.Minute,
