@@ -21,7 +21,9 @@ class PaymentLinksCard extends StatelessWidget {
     final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
     // Estado actual (el chip pudo cambiarlo mientras la hoja estaba abierta).
     final t = finance.linked(transaction.id ?? -1) ?? transaction;
-    if (t.id == null || !t.isPaid) return const SizedBox.shrink();
+    if (t.id == null) return const SizedBox.shrink();
+    // Un ingreso por recibir aún no puede haber pagado nada.
+    if (t.isIncome && !t.isPaid) return const SizedBox.shrink();
 
     String when(DateTime d) =>
         '${d.day} ${s.monthsShort[d.month - 1]} ${d.year}';
@@ -83,14 +85,14 @@ class PaymentLinksCard extends StatelessWidget {
             child: TextButton.icon(
               onPressed: () => showPaySourceSheet(context, t),
               icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
-              label: Text(s.chooseSourceLong),
+              label: Text(t.isPaid ? s.chooseSourceLong : s.payFromIncome),
             ),
           ),
         );
       }
       final color = AppColors.settledBlue;
       return box(color, [
-        title(s.paidWithTitle, color),
+        title(t.isPaid ? s.paidWithTitle : s.partPaidTitle, color),
         const SizedBox(height: 4),
         for (final a in sources)
           row(
@@ -98,6 +100,17 @@ class PaymentLinksCard extends StatelessWidget {
             '${finance.linked(a.incomeTxId) == null ? '' : when(finance.linked(a.incomeTxId)!.date)}',
             fmt.format(a.amount),
             color,
+          ),
+        if (!t.isPaid)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              s.debtRemaining(fmt.format(finance.pendingAmount(t))),
+              style: const TextStyle(
+                color: Colors.orangeAccent,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
           ),
         Wrap(
           spacing: 4,

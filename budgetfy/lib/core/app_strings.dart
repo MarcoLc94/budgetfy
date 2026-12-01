@@ -280,6 +280,19 @@ class Strings {
           ? (isEn ? 'To receive' : 'Por recibir')
           : (isEn ? 'Pending' : 'Pendiente');
   String get settledLabel => isEn ? 'Settled' : 'Saldada';
+  String get partlyPaidLabel => isEn ? 'Part paid' : 'Abonada';
+  String payPartButton(String v) => isEn ? 'Pay $v' : 'Abonar $v';
+  String willRemain(String v) =>
+      isEn ? 'Still to pay afterwards: $v' : 'Quedará por pagar: $v';
+  String get partPaidTitle => isEn ? 'Paid so far' : 'Abonado';
+  String debtRemaining(String v) =>
+      isEn ? 'Still to pay: $v' : 'Resta por pagar: $v';
+  String get restPaidUnspecified =>
+      isEn
+          ? 'The rest stays paid without a chosen income.'
+          : 'Lo demás queda pagado sin ingreso elegido.';
+  String get payFromIncome =>
+      isEn ? 'Pay with an income' : 'Abonar con un ingreso';
   String get partialLabel => isEn ? 'Partly used' : 'Usado parcial';
   String get chooseSource => isEn ? 'With what?' : '¿Con qué?';
   String get chooseSourceLong =>

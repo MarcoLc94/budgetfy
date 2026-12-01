@@ -98,6 +98,72 @@ void main() {
       expect((await DatabaseService.incomeSources()).map((s) => s.txId), [b]);
     });
 
+    test('ingresos del más viejo al más reciente', () async {
+      final db = await DatabaseService.database;
+      await db.update(
+        'transactions',
+        {'date': day.subtract(const Duration(days: 10)).toIso8601String()},
+        where: 'id = ?',
+        whereArgs: [b],
+      );
+      final ids = (await DatabaseService.incomeSources()).map((x) => x.txId);
+      expect(ids.toList(), [b, a]);
+    });
+
+    test(
+      'abono parcial: los 10 que quedan se aplican a una deuda de 1000',
+      () async {
+        final grande = await tx('Préstamo', 1000, paid: false);
+        await f.loadYear(day.year);
+        await f.payWith(byId(deuda), {a: 150});
+        await f.payWith(byId(grande), {a: 140}); // A queda con 10
+        expect(f.remainingOf(byId(a)), 10);
+        expect(byId(grande).isPaid, isFalse);
+        expect(f.isPartlyPaid(byId(grande)), isTrue);
+        expect(f.pendingAmount(byId(grande)), 860);
+
+        // Aplicar los 10 restantes (se reemplazan los vínculos del gasto:
+        // se eligen otra vez los de antes + lo nuevo).
+        await f.payWith(byId(grande), {a: 150});
+        expect(f.remainingOf(byId(a)), 0);
+        expect(f.pendingAmount(byId(grande)), 850);
+        expect(f.isPartlyPaid(byId(grande)), isTrue);
+        // Real: lo abonado ya salió.
+        expect(f.realAmount(byId(grande)), 150);
+        expect((await DatabaseService.incomeSources()).map((x) => x.txId), [b]);
+
+        // Si se cubre el total, queda pagado (saldado).
+        final c2 = await tx('Extra', 700, income: true);
+        await f.loadYear(day.year);
+        await f.payWith(byId(grande), {a: 150, b: 300, c2: 550});
+        expect(byId(grande).isPaid, isTrue);
+        expect(f.isSettled(byId(grande)), isTrue);
+        expect(f.pendingAmount(byId(grande)), 0);
+      },
+    );
+
+    test('balance real previo descuenta abonos a deudas pendientes', () async {
+      await f.payWith(byId(deuda), {a: 100}); // abono, sigue pendiente
+      final tomorrow = DateTime(day.year, day.month, day.day + 1);
+      // Recibidos: A 300 + B 300 = 600; abonado 100.
+      expect(
+        await DatabaseService.balanceBefore(tomorrow, paidOnly: true),
+        500,
+      );
+      // Esperado: 900 − 150 (C también cuenta).
+      expect(await DatabaseService.balanceBefore(tomorrow), 750);
+    });
+
+    test(
+      'un gasto ya pagado sigue pagado aunque el origen cubra una parte',
+      () async {
+        await f.setPaid(byId(deuda), true);
+        await f.payWith(byId(deuda), {a: 50});
+        expect(byId(deuda).isPaid, isTrue);
+        expect(f.sourcesOf(byId(deuda)).single.amount, 50);
+      },
+    );
+
     test('volver a pendiente o borrar libera el ingreso', () async {
       await f.payWith(byId(deuda), {a: 150});
       await f.setPaid(byId(deuda), false);

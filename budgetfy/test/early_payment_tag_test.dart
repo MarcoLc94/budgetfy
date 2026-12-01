@@ -16,7 +16,10 @@ void main() {
   databaseFactory = databaseFactoryFfi;
   DatabaseService.fileName = 't_early.db';
 
-  Future<FinanceProvider> setup(WidgetTester tester) async {
+  Future<FinanceProvider> setup(
+    WidgetTester tester, {
+    List<String> extra = const [],
+  }) async {
     final finance = FinanceProvider();
     await tester.runAsync(() async {
       await DatabaseService.closeForTest();
@@ -35,6 +38,20 @@ void main() {
         ),
         adjustWeekend: true,
       );
+      for (final name in extra) {
+        await finance.add(
+          Transaction(
+            description: name,
+            amount: 500,
+            isIncome: false,
+            date: DateTime(2026, 12, 31),
+            category: 'Servicios',
+            isRecurring: true,
+            recurringType: RecurringType.fortnight,
+          ),
+          adjustWeekend: true,
+        );
+      }
       await finance.loadYear(2027);
     });
     return finance;
@@ -43,12 +60,13 @@ void main() {
   Future<void> pumpDay(
     WidgetTester tester,
     FinanceProvider finance,
-    DateTime day,
-  ) async {
+    DateTime day, {
+    double width = 360,
+  }) async {
     SharedPreferences.setMockInitialValues({});
     final st = SettingsProvider();
     await st.load();
-    tester.view.physicalSize = const Size(360, 800);
+    tester.view.physicalSize = Size(width, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -79,6 +97,39 @@ void main() {
     await pumpDay(tester, finance, DateTime(2027, 1, 15));
     expect(find.textContaining('días antes'), findsNothing);
     expect(find.textContaining('Sueldo'), findsWidgets); // sí está el pago
+    await tester.runAsync(DatabaseService.closeForTest);
+  });
+
+  testWidgets('varios pagos adelantados: fila deslizable a 320 px', (
+    tester,
+  ) async {
+    final finance = await setup(
+      tester,
+      extra: ['Internet de la casa', 'Gimnasio mensual'],
+    );
+    await pumpDay(tester, finance, DateTime(2027, 1, 29), width: 320);
+    expect(tester.takeException(), isNull);
+    final tags = find.textContaining('días antes');
+    expect(tags, findsNWidgets(3));
+    // En una sola fila (misma altura), no apilados en columna.
+    final ys =
+        tags
+            .evaluate()
+            .map((e) => tester.getTopLeft(find.byWidget(e.widget)).dy)
+            .toSet();
+    expect(ys.length, 1);
+    // El último aviso queda fuera de la pantalla y se ve al deslizar.
+    double rightmost() => tags
+        .evaluate()
+        .map((e) => tester.getTopLeft(find.byWidget(e.widget)).dx)
+        .reduce((a, b) => a > b ? a : b);
+    expect(rightmost(), greaterThan(320));
+    await tester.drag(
+      find.byType(SingleChildScrollView).first,
+      const Offset(-600, 0),
+    );
+    await tester.pump();
+    expect(rightmost(), lessThan(320));
     await tester.runAsync(DatabaseService.closeForTest);
   });
 }

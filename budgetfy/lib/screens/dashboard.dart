@@ -414,9 +414,7 @@ class _DashboardState extends State<Dashboard> {
         finance.transactionsIn(p).where((t) => t.isIncome == isIncome).toList()
           ..sort((a, b) => a.date.compareTo(b.date));
     final total = txs.fold(0.0, (a, t) => a + t.amount);
-    final pending = txs
-        .where((t) => !t.isPaid)
-        .fold(0.0, (a, t) => a + t.amount);
+    final pending = txs.fold(0.0, (a, t) => a + finance.pendingAmount(t));
 
     final items = <Widget>[
       Padding(
@@ -1084,9 +1082,10 @@ class _PeriodSummaryCard extends StatelessWidget {
     final expenses = transactions
         .where((t) => !t.isIncome)
         .fold(0.0, (a, t) => a + t.amount);
+    final finance = context.watch<FinanceProvider>();
     final toPay = transactions
-        .where((t) => !t.isIncome && !t.isPaid)
-        .fold(0.0, (a, t) => a + t.amount);
+        .where((t) => !t.isIncome)
+        .fold(0.0, (a, t) => a + finance.pendingAmount(t));
     final balance = income - expenses;
     final isPositive = balance >= 0;
 

@@ -164,19 +164,22 @@ class _DayDetailState extends State<DayDetail> {
                 expenses,
                 savings,
               ),
-              // Pagos recurrentes que llegan antes de su fecha original.
-              for (final t in allDayTxs)
-                if (finance.originalDateOf(t) case final original?)
-                  _EarlyPaymentTag(
-                    text: s.paidEarlyTag(
-                      t.isIncome,
-                      t.description,
-                      daysBetween(date, original),
-                      '${s.daysShort[original.weekday - 1].toLowerCase()} '
-                      '${original.day} '
-                      '${s.monthsShort[original.month - 1].toLowerCase()}',
-                    ),
-                  ),
+              // Pagos recurrentes que llegan antes de su fecha original: en
+              // una fila deslizable para no comerse la pantalla.
+              _EarlyPaymentStrip(
+                texts: [
+                  for (final t in allDayTxs)
+                    if (finance.originalDateOf(t) case final original?)
+                      s.paidEarlyTag(
+                        t.isIncome,
+                        t.description,
+                        daysBetween(date, original),
+                        '${s.daysShort[original.weekday - 1].toLowerCase()} '
+                        '${original.day} '
+                        '${s.monthsShort[original.month - 1].toLowerCase()}',
+                      ),
+                ],
+              ),
               const SizedBox(height: 14),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -734,6 +737,47 @@ class _DayTxTile extends StatelessWidget {
 }
 
 /// Etiqueta dorada: «Recibes «Sueldo» 2 días antes · su fecha es dom 31 ene».
+/// Avisos de pago adelantado en fila horizontal. Con uno solo ocupa todo el
+/// ancho; con varios, cada aviso mide ~80 % y se asoma el siguiente para
+/// indicar que se puede deslizar.
+class _EarlyPaymentStrip extends StatelessWidget {
+  final List<String> texts;
+  const _EarlyPaymentStrip({required this.texts});
+
+  @override
+  Widget build(BuildContext context) {
+    if (texts.isEmpty) return const SizedBox.shrink();
+    final width = MediaQuery.of(context).size.width;
+    if (texts.length == 1) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+        child: _EarlyPaymentTag(text: texts.single),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < texts.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                SizedBox(
+                  width: (width - 32) * 0.8,
+                  child: _EarlyPaymentTag(text: texts[i]),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _EarlyPaymentTag extends StatelessWidget {
   final String text;
   const _EarlyPaymentTag({required this.text});
@@ -742,30 +786,29 @@ class _EarlyPaymentTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: _gold.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: _gold.withValues(alpha: 0.7)),
-          boxShadow: [
-            BoxShadow(color: _gold.withValues(alpha: 0.25), blurRadius: 8),
-          ],
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.fast_rewind_rounded, size: 16, color: _gold),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                text,
-                style: TextStyle(color: AppColors.textPrimary, fontSize: 12),
-              ),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: _gold.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: _gold.withValues(alpha: 0.7)),
+        boxShadow: [
+          BoxShadow(color: _gold.withValues(alpha: 0.25), blurRadius: 8),
+        ],
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.fast_rewind_rounded, size: 16, color: _gold),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 12),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

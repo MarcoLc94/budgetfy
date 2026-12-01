@@ -98,6 +98,13 @@ class _PaySourceSheetState extends State<_PaySourceSheet> {
     final split = sources == null ? const <int, double>{} : _split;
     final covered = split.values.fold(0.0, (a, b) => a + b);
     final missing = widget.expense.amount - covered;
+    // Estado actual del gasto (pudo marcarse pagado antes de abrir la hoja).
+    final paidNow =
+        context
+            .watch<FinanceProvider>()
+            .linked(widget.expense.id ?? -1)
+            ?.isPaid ??
+        widget.expense.isPaid;
 
     return SafeArea(
       child: ConstrainedBox(
@@ -172,9 +179,11 @@ class _PaySourceSheetState extends State<_PaySourceSheet> {
               const SizedBox(height: 10),
               if (_picked.isNotEmpty)
                 Text(
-                  missing > 0.004
-                      ? s.notEnoughSources
-                      : s.toCover(fmt.format(0)),
+                  missing <= 0.004
+                      ? s.toCover(fmt.format(0))
+                      : paidNow
+                      ? s.restPaidUnspecified
+                      : s.willRemain(fmt.format(missing)),
                   style: TextStyle(
                     color:
                         missing > 0.004
@@ -191,11 +200,19 @@ class _PaySourceSheetState extends State<_PaySourceSheet> {
                     backgroundColor: AppColors.settledBlue,
                     foregroundColor: Colors.white,
                   ),
+                  // Se permite cubrir menos del total: es un abono (o, si
+                  // ya estaba pagado, el resto queda sin ingreso elegido).
                   onPressed:
-                      _saving || _picked.isEmpty || missing > 0.004
+                      _saving || _picked.isEmpty || covered <= 0.004
                           ? null
                           : _save,
-                  child: Text(s.payWithSelected),
+                  child: Text(
+                    missing <= 0.004
+                        ? s.payWithSelected
+                        : paidNow
+                        ? s.save
+                        : s.payPartButton(fmt.format(covered)),
+                  ),
                 ),
               ),
               TextButton(

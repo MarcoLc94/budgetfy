@@ -367,7 +367,8 @@ class DatabaseService {
     return rows.map(PaymentAllocation.fromMap).toList();
   }
 
-  /// Ingresos ya recibidos con dinero libre (más recientes primero). Con
+  /// Ingresos ya recibidos con dinero libre, del más viejo al más reciente
+  /// (lo primero que llegó es lo primero que se usa). Con
   /// [forExpense], lo que ese gasto ya tomaba cuenta como libre (se
   /// reemplaza al volver a elegir).
   static Future<List<IncomeSource>> incomeSources({int? forExpense}) async {
@@ -382,7 +383,7 @@ class DatabaseService {
       WHERE t.is_income = 1 AND t.is_paid = 1
       GROUP BY t.id
       HAVING t.amount - used > 0.004
-      ORDER BY t.date DESC, t.id DESC
+      ORDER BY t.date ASC, t.id ASC
     ''',
       [forExpense ?? -1],
     );
@@ -398,10 +399,12 @@ class DatabaseService {
     ];
   }
 
-  /// Marca el gasto como pagado con dinero de los ingresos [sources]
-  /// (id → monto). Valida que cada ingreso esté recibido y tenga ese monto
-  /// libre, y que no se cubra más que el gasto. Reemplaza los vínculos que
-  /// el gasto tuviera.
+  /// Registra con qué ingresos [sources] (id → monto) se pagó o abonó el
+  /// gasto. Valida que cada ingreso esté recibido y tenga ese monto libre, y
+  /// que no se cubra más que el gasto. Reemplaza los vínculos que tuviera.
+  /// Si cubre el total, el gasto queda pagado; si cubre menos, es un abono
+  /// y el gasto sigue pendiente por lo que falta (si ya estaba pagado, sigue
+  /// pagado).
   static Future<void> payWith(int expenseId, Map<int, double> sources) async {
     final db = await _database;
     await db.transaction((txn) async {
@@ -442,12 +445,15 @@ class DatabaseService {
           'created_at': now,
         });
       }
-      await txn.update(
-        'transactions',
-        {'is_paid': 1},
-        where: 'id = ?',
-        whereArgs: [expenseId],
-      );
+      if ((exp.first['is_paid'] as int?) != 1 &&
+          total >= (exp.first['amount'] as num).toDouble() - 0.004) {
+        await txn.update(
+          'transactions',
+          {'is_paid': 1},
+          where: 'id = ?',
+          whereArgs: [expenseId],
+        );
+      }
     });
   }
 
@@ -575,6 +581,17 @@ class DatabaseService {
       'FROM transactions WHERE date < ?${paidOnly ? ' AND is_paid = 1' : ''}',
       [_day(date)],
     );
+    if (paidOnly) {
+      // Los abonos a gastos aún pendientes también ya salieron.
+      final ab = await db.rawQuery(
+        '''SELECT COALESCE(SUM(a.amount), 0) AS s
+           FROM payment_allocations a JOIN transactions t ON t.id = a.expense_tx_id
+           WHERE t.is_paid = 0 AND t.date < ?''',
+        [_day(date)],
+      );
+      return ((rows.first['b'] as num?)?.toDouble() ?? 0) -
+          ((ab.first['s'] as num?)?.toDouble() ?? 0);
+    }
     return (rows.first['b'] as num?)?.toDouble() ?? 0;
   }
 

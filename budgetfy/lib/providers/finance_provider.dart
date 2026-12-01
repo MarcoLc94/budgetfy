@@ -334,6 +334,27 @@ class FinanceProvider extends ChangeNotifier {
     return r > 0 ? r : 0;
   }
 
+  /// Cuánto se ha abonado a un gasto con dinero de ingresos.
+  double allocatedTo(Transaction expense) =>
+      sourcesOf(expense).fold(0.0, (s, a) => s + a.amount);
+
+  /// Gasto aún pendiente al que ya se le abonó una parte.
+  bool isPartlyPaid(Transaction t) =>
+      !t.isIncome &&
+      !t.isPaid &&
+      _allocations.any((a) => a.expenseTxId == t.id);
+
+  /// Lo que en realidad ya salió/entró de un movimiento: todo si está
+  /// pagado/recibido; si es un gasto pendiente, lo abonado.
+  double realAmount(Transaction t) =>
+      t.isPaid ? t.amount : (t.isIncome ? 0 : allocatedTo(t));
+
+  /// Lo que falta por pagar/cobrar (descontando abonos).
+  double pendingAmount(Transaction t) {
+    final r = t.amount - realAmount(t);
+    return r > 0 ? r : 0;
+  }
+
   /// Gasto pagado con dinero de algún ingreso (se muestra como saldado).
   bool isSettled(Transaction t) =>
       !t.isIncome && t.isPaid && _allocations.any((a) => a.expenseTxId == t.id);

@@ -96,7 +96,13 @@ class PaidChip extends StatelessWidget {
     final paid = t.isPaid;
 
     final (String label, Color color, IconData icon) =
-        !paid
+        !paid && finance.isPartlyPaid(t)
+            ? (
+              s.partlyPaidLabel,
+              AppColors.settledBlue,
+              Icons.pie_chart_outline_rounded,
+            )
+            : !paid
             ? (
               s.pendingLabel(t.isIncome),
               const Color(0xFFFFB347),

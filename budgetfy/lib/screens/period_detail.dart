@@ -163,20 +163,21 @@ class _PeriodDetailState extends State<PeriodDetail> {
 
     double net(Iterable<Transaction> txs) =>
         txs.fold(0.0, (a, t) => a + (t.isIncome ? t.amount : -t.amount));
-    // En modo real solo cuenta lo ya recibido y pagado.
-    final counted = _real ? _txs.where((t) => t.isPaid).toList() : _txs;
-    final income = counted
+    // En modo real solo cuenta lo ya recibido y pagado (incluidos los
+    // abonos a gastos aún pendientes).
+    double amt(Transaction t) => _real ? _finance.realAmount(t) : t.amount;
+    final income = _txs
         .where((t) => t.isIncome)
-        .fold(0.0, (a, t) => a + t.amount);
-    final expenses = counted
+        .fold(0.0, (a, t) => a + amt(t));
+    final expenses = _txs
         .where((t) => !t.isIncome)
-        .fold(0.0, (a, t) => a + t.amount);
+        .fold(0.0, (a, t) => a + amt(t));
     final toPay = _txs
-        .where((t) => !t.isIncome && !t.isPaid)
-        .fold(0.0, (a, t) => a + t.amount);
+        .where((t) => !t.isIncome)
+        .fold(0.0, (a, t) => a + _finance.pendingAmount(t));
     final toCollect = _txs
-        .where((t) => t.isIncome && !t.isPaid)
-        .fold(0.0, (a, t) => a + t.amount);
+        .where((t) => t.isIncome)
+        .fold(0.0, (a, t) => a + _finance.pendingAmount(t));
     final carryAmount = _real ? _carryReal : _carryAmount;
     final opening = _carry ? carryAmount : 0.0;
     final diff = opening + income - expenses;
@@ -184,7 +185,15 @@ class _PeriodDetailState extends State<PeriodDetail> {
     final otherDiff =
         _real
             ? (_carry ? _carryAmount : 0.0) + net(_txs)
-            : (_carry ? _carryReal : 0.0) + net(_txs.where((t) => t.isPaid));
+            : (_carry ? _carryReal : 0.0) +
+                _txs.fold(
+                  0.0,
+                  (a, t) =>
+                      a +
+                      (t.isIncome
+                          ? _finance.realAmount(t)
+                          : -_finance.realAmount(t)),
+                );
 
     // Agrupar por día y calcular el acumulado.
     final days = <DateTime, List<Transaction>>{};
@@ -198,8 +207,8 @@ class _PeriodDetailState extends State<PeriodDetail> {
     DateTime? lowestDay;
     for (final d in sortedDays) {
       for (final t in days[d]!) {
-        if (_real && !t.isPaid) continue;
-        acc += t.isIncome ? t.amount : -t.amount;
+        final a = amt(t);
+        acc += t.isIncome ? a : -a;
       }
       running[d] = acc;
       if (lowest == null || acc < lowest) {
@@ -723,9 +732,10 @@ class _PeriodDayTile extends StatelessWidget {
     final s = context.watch<SettingsProvider>().strings;
     final finance = context.watch<FinanceProvider>();
     final fmt = NumberFormat.currency(symbol: '\$', decimalDigits: 2);
-    final net = transactions
-        .where((t) => !realOnly || t.isPaid)
-        .fold(0.0, (a, t) => a + (t.isIncome ? t.amount : -t.amount));
+    final net = transactions.fold(0.0, (a, t) {
+      final v = realOnly ? finance.realAmount(t) : t.amount;
+      return a + (t.isIncome ? v : -v);
+    });
     final netColor = net >= 0 ? AppColors.incomeGreen : AppColors.expenseRed;
     final runColor =
         running >= 0 ? AppColors.textPrimary : AppColors.expenseRed;
@@ -771,7 +781,10 @@ class _PeriodDayTile extends StatelessWidget {
                     key: ValueKey(t.id),
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Opacity(
-                      opacity: realOnly && !t.isPaid ? 0.45 : 1,
+                      opacity:
+                          realOnly && !t.isPaid && !finance.isPartlyPaid(t)
+                              ? 0.45
+                              : 1,
                       child: Row(
                         children: [
                           Icon(
