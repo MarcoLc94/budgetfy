@@ -887,6 +887,8 @@ class DatabaseService {
   static Future<Map<String, dynamic>> exportAll() async {
     final db = await _database;
     return {
+      // Marca interna del formato: se conserva para que los respaldos
+      // anteriores al cambio de nombre se sigan pudiendo importar.
       'app': 'budgetfy',
       'format': backupFormatVersion,
       'exported_at': DateTime.now().toIso8601String(),
@@ -903,7 +905,9 @@ class DatabaseService {
   /// nada; si algo falla, la transacción se revierte y no se pierde nada.
   static Future<int> importAll(Map<String, dynamic> data) async {
     if (data['app'] != 'budgetfy' || data['transactions'] is! List) {
-      throw const FormatException('El archivo no es un respaldo de Budgetfy');
+      throw const FormatException(
+        'El archivo no es un respaldo de Mi presupuesto',
+      );
     }
     final format = data['format'];
     if (format is! int || format > backupFormatVersion) {

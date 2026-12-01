@@ -1,4 +1,4 @@
-package com.marcolc94.budgetfy
+package space.mipresupuesto.app
 
 import io.flutter.embedding.android.FlutterActivity
 

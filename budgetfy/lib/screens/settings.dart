@@ -291,7 +291,7 @@ class _BackupSectionState extends State<_BackupSection> {
       final now = DateTime.now();
       String two(int n) => n.toString().padLeft(2, '0');
       final name =
-          'budgetfy-respaldo-${now.year}${two(now.month)}'
+          'mipresupuesto-respaldo-${now.year}${two(now.month)}'
           '${two(now.day)}-${two(now.hour)}${two(now.minute)}.json';
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/$name');

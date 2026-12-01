@@ -37,7 +37,7 @@ class MyApp extends StatelessWidget {
         builder:
             (context, s, _) => MaterialApp(
               debugShowCheckedModeBanner: false,
-              title: 'Budgetfy',
+              title: 'Mi presupuesto',
               theme: s.isDark ? AppTheme.dark : AppTheme.light,
               initialRoute: '/',
               routes: {

@@ -45,7 +45,28 @@ class _SplashState extends State<Splash> {
           opacity: _visible ? 1.0 : 0.0,
           duration: const Duration(milliseconds: 800),
           curve: Curves.easeOut,
-          child: Image.asset('assets/logo/budgetfy_logo.png', width: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Image.asset('assets/logo/wallet_logo.png', width: 200),
+              const SizedBox(height: 8),
+              const Text(
+                'Mi presupuesto',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 38,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
+                  shadows: [Shadow(color: Colors.white54, blurRadius: 18)],
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Gestiona tus presupuestos',
+                style: TextStyle(color: Color(0xFF7FD1B0), fontSize: 16),
+              ),
+            ],
+          ),
         ),
       ),
     );

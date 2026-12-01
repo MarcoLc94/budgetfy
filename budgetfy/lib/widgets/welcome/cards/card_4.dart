@@ -14,7 +14,7 @@ class Card4 extends StatelessWidget {
           Image.asset('assets/images/App-monetization.gif', height: 320),
           const SizedBox(height: 32),
           const Text(
-            'Budgetfy nace para ayudarte, Controla tus gastos, entiende tus ingresos y toma mejores decisiones.',
+            'Mi presupuesto nace para ayudarte, Controla tus gastos, entiende tus ingresos y toma mejores decisiones.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 16, color: Colors.white70, height: 1.5),
           ),

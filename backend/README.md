@@ -58,7 +58,7 @@ servicios* → *Credenciales*:
    correo de soporte.
 2. **ID de cliente OAuth → Aplicación web**. Su *Client ID* va en
    `GOOGLE_CLIENT_IDS` y en la app como `serverClientId`.
-3. **ID de cliente OAuth → Android**: paquete `com.marcolc94.budgetfy` y el
+3. **ID de cliente OAuth → Android**: paquete `space.mipresupuesto.app` y el
    **SHA-1** de la llave con la que firmas el APK:
    ```bash
    keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey \
