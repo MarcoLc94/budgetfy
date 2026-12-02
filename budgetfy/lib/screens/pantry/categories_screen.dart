@@ -62,7 +62,7 @@ class CategoriesScreen extends StatelessWidget {
       appBar: pantryAppBar(context, s.pantryCategories),
       floatingActionButton: FloatingActionButton(
         backgroundColor: AppColors.primaryPurple,
-        foregroundColor: Colors.white,
+        foregroundColor: AppColors.onPrimary,
         onPressed: () => _create(context),
         child: const Icon(Icons.add_rounded),
       ),

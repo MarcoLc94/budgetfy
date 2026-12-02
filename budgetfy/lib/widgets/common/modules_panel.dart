@@ -205,8 +205,8 @@ class _UserHeader extends StatelessWidget {
           alignment: Alignment.center,
           child: Text(
             initial,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: AppColors.onPrimary,
               fontSize: 30,
               fontWeight: FontWeight.bold,
             ),

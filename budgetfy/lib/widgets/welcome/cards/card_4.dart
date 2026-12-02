@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/app_theme.dart';
 
 class Card4 extends StatelessWidget {
   final VoidCallback? onFinish;
@@ -28,8 +29,8 @@ class Card4 extends StatelessWidget {
           ElevatedButton(
             onPressed: onFinish,
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF92E3A9),
-              foregroundColor: const Color(0xFF673BB7),
+              backgroundColor: AppColors.brandLime,
+              foregroundColor: AppColors.brandNavy,
               padding: const EdgeInsets.symmetric(horizontal: 50, vertical: 16),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),

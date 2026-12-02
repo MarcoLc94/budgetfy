@@ -163,7 +163,7 @@ class _ConceptsScreenState extends State<ConceptsScreen> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _create,
         backgroundColor: AppColors.primaryPurple,
-        foregroundColor: Colors.white,
+        foregroundColor: AppColors.onPrimary,
         icon: const Icon(Icons.add),
         label: Text(
           s.newConcept,

@@ -98,8 +98,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 alignment: Alignment.center,
                 child: Text(
                   settings.aliasInitial,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: AppColors.onPrimary,
                     fontSize: 40,
                     fontWeight: FontWeight.bold,
                   ),
@@ -146,7 +146,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 onPressed: () => _save(settings),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryPurple,
-                  foregroundColor: Colors.white,
+                  foregroundColor: AppColors.onPrimary,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),

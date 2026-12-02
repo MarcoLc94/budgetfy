@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/app_theme.dart';
 import 'package:provider/provider.dart';
 
 import '../../../avatar/avatar_gender.dart';
@@ -97,8 +98,8 @@ class _Card5State extends State<Card5> {
           ElevatedButton(
             onPressed: _name.text.trim().isEmpty || _saving ? null : _start,
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF92E3A9),
-              foregroundColor: const Color(0xFF673BB7),
+              backgroundColor: AppColors.brandLime,
+              foregroundColor: AppColors.brandNavy,
               disabledBackgroundColor: Colors.white24,
               padding: const EdgeInsets.symmetric(horizontal: 50, vertical: 16),
               shape: RoundedRectangleBorder(

@@ -305,7 +305,7 @@ class _PeriodDetailState extends State<PeriodDetail> {
               initialDate: _start,
             ),
         backgroundColor: AppColors.primaryPurple,
-        child: const Icon(Icons.add, color: Colors.white),
+        child: Icon(Icons.add, color: AppColors.onPrimary),
       ),
     );
   }
@@ -327,7 +327,7 @@ class _PeriodDetailState extends State<PeriodDetail> {
     final color =
         isNegative
             ? AppColors.expenseRed
-            : (isPositive ? AppColors.mintGreen : Colors.white);
+            : (isPositive ? AppColors.mintGreen : AppColors.heroText);
     final verdict =
         _real
             ? (isNegative
@@ -344,14 +344,12 @@ class _PeriodDetailState extends State<PeriodDetail> {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [
-            AppColors.primaryPurple.withValues(alpha: 0.8),
-            AppColors.primaryPurple.withValues(alpha: 0.4),
-          ],
+          colors: AppColors.heroGradient,
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.heroBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -374,7 +372,7 @@ class _PeriodDetailState extends State<PeriodDetail> {
                   textAlign: TextAlign.end,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white38, fontSize: 12),
+                  style: TextStyle(color: AppColors.heroFaint, fontSize: 12),
                 ),
               ),
             ],
@@ -382,7 +380,7 @@ class _PeriodDetailState extends State<PeriodDetail> {
           const SizedBox(height: 8),
           Text(
             _real ? s.realHint : s.difference,
-            style: const TextStyle(color: Colors.white70, fontSize: 13),
+            style: TextStyle(color: AppColors.heroMuted, fontSize: 13),
           ),
           const SizedBox(height: 6),
           Text(
@@ -396,14 +394,14 @@ class _PeriodDetailState extends State<PeriodDetail> {
           const SizedBox(height: 2),
           Text(
             verdict,
-            style: const TextStyle(color: Colors.white70, fontSize: 13),
+            style: TextStyle(color: AppColors.heroMuted, fontSize: 13),
           ),
           const SizedBox(height: 2),
           Text(
             _real
                 ? s.expectedValue(fmt.format(otherDiff))
                 : s.realValue(fmt.format(otherDiff)),
-            style: const TextStyle(color: Colors.white54, fontSize: 12),
+            style: TextStyle(color: AppColors.heroMuted, fontSize: 12),
           ),
           if (lowest != null && lowest < 0 && lowestDay != null) ...[
             const SizedBox(height: 6),
@@ -421,7 +419,7 @@ class _PeriodDetailState extends State<PeriodDetail> {
                       fmt.format(lowest),
                       '${lowestDay.day} ${s.monthsShort[lowestDay.month - 1].toLowerCase()}',
                     ),
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                    style: TextStyle(color: AppColors.heroText, fontSize: 12),
                   ),
                 ),
               ],
@@ -459,7 +457,7 @@ class _PeriodDetailState extends State<PeriodDetail> {
                   child: Text(
                     '${s.toPay}: ${fmt.format(toPay)}   ·   '
                     '${s.toCollect}: ${fmt.format(toCollect)}',
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                    style: TextStyle(color: AppColors.heroText, fontSize: 12),
                   ),
                 ),
               ],
@@ -674,7 +672,7 @@ class _Pill extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: Colors.black26,
+          color: AppColors.heroPill,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
@@ -687,12 +685,12 @@ class _Pill extends StatelessWidget {
                 children: [
                   Text(
                     label,
-                    style: const TextStyle(color: Colors.white54, fontSize: 11),
+                    style: TextStyle(color: AppColors.heroMuted, fontSize: 11),
                   ),
                   Text(
                     value,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: AppColors.heroText,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
@@ -877,13 +875,13 @@ class _BalanceModeToggle extends StatelessWidget {
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
-            color: selected ? Colors.white : Colors.transparent,
+            color: selected ? AppColors.primary : Colors.transparent,
             borderRadius: BorderRadius.circular(20),
           ),
           child: Text(
             label,
             style: TextStyle(
-              color: selected ? AppColors.primaryPurple : Colors.white70,
+              color: selected ? AppColors.onPrimary : AppColors.heroMuted,
               fontSize: 12.5,
               fontWeight: FontWeight.w700,
             ),
@@ -895,7 +893,7 @@ class _BalanceModeToggle extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.2),
+        color: AppColors.heroPill,
         borderRadius: BorderRadius.circular(22),
       ),
       child: Row(

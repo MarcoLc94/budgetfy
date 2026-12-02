@@ -388,7 +388,7 @@ class _DashboardState extends State<Dashboard> {
                       monthGrid || period.contains(today) ? null : period.start,
                 ),
             backgroundColor: AppColors.primaryPurple,
-            foregroundColor: Colors.white,
+            foregroundColor: AppColors.onPrimary,
             icon: const Icon(Icons.add),
             label: Text(
               settings.strings.add,
@@ -566,8 +566,8 @@ class _DashboardState extends State<Dashboard> {
               alignment: Alignment.center,
               child: Text(
                 settings.aliasInitial,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: AppColors.onPrimary,
                   fontSize: 15,
                   fontWeight: FontWeight.bold,
                 ),
@@ -730,14 +730,12 @@ class _DashboardState extends State<Dashboard> {
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [
-                      AppColors.primaryPurple.withValues(alpha: 0.8),
-                      AppColors.primaryPurple.withValues(alpha: 0.4),
-                    ],
+                    colors: AppColors.heroGradient,
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
                   borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppColors.heroBorder),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -755,8 +753,8 @@ class _DashboardState extends State<Dashboard> {
                                     child: Text(
                                       '${s.balance} — ${s.monthsFull[month - 1]}',
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white70,
+                                      style: TextStyle(
+                                        color: AppColors.heroMuted,
                                         fontSize: 13,
                                       ),
                                     ),
@@ -764,23 +762,29 @@ class _DashboardState extends State<Dashboard> {
                                 ],
                               ),
                               const SizedBox(height: 6),
-                              Text(
-                                '${isPositive ? '+' : ''}${fmt.format(monthBalance)}',
-                                style: TextStyle(
-                                  color:
-                                      isPositive
-                                          ? AppColors.mintGreen
-                                          : AppColors.expenseRed,
-                                  fontSize: 32,
-                                  fontWeight: FontWeight.bold,
+                              // Una sola línea: con montos grandes se reduce en vez de
+                              // saltar de renglón y desbordar la card.
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '${isPositive ? '+' : ''}${fmt.format(monthBalance)}',
+                                  style: TextStyle(
+                                    color:
+                                        isPositive
+                                            ? AppColors.mintGreen
+                                            : AppColors.expenseRed,
+                                    fontSize: 32,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 4),
                               Row(
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.calendar_today_outlined,
-                                    color: Colors.white38,
+                                    color: AppColors.heroFaint,
                                     size: 12,
                                   ),
                                   const SizedBox(width: 4),
@@ -789,8 +793,8 @@ class _DashboardState extends State<Dashboard> {
                                       '${s.annual}: ${isYearPositive ? '+' : ''}${fmt.format(yearBalance)} ${settings.currency}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white38,
+                                      style: TextStyle(
+                                        color: AppColors.heroFaint,
                                         fontSize: 12,
                                       ),
                                     ),
@@ -1106,14 +1110,12 @@ class _PeriodSummaryCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [
-            AppColors.primaryPurple.withValues(alpha: 0.8),
-            AppColors.primaryPurple.withValues(alpha: 0.4),
-          ],
+          colors: AppColors.heroGradient,
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.heroBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1131,8 +1133,8 @@ class _PeriodSummaryCard extends StatelessWidget {
                           child: Text(
                             '${s.balance} — ${periodRangeLabel(s, period, type)}',
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white70,
+                            style: TextStyle(
+                              color: AppColors.heroMuted,
                               fontSize: 13,
                             ),
                           ),
@@ -1140,15 +1142,21 @@ class _PeriodSummaryCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      '${isPositive ? '+' : ''}${fmt.format(balance)}',
-                      style: TextStyle(
-                        color:
-                            isPositive
-                                ? AppColors.mintGreen
-                                : AppColors.expenseRed,
-                        fontSize: 32,
-                        fontWeight: FontWeight.bold,
+                    // Una sola línea: con montos grandes se reduce en vez de
+                    // saltar de renglón y desbordar la card.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '${isPositive ? '+' : ''}${fmt.format(balance)}',
+                        style: TextStyle(
+                          color:
+                              isPositive
+                                  ? AppColors.mintGreen
+                                  : AppColors.expenseRed,
+                          fontSize: 32,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -1161,8 +1169,8 @@ class _PeriodSummaryCard extends StatelessWidget {
                       children: [
                         Text(
                           '${s.periodTypeLabel(type)} · ${s.periodDays(period.days)}',
-                          style: const TextStyle(
-                            color: Colors.white38,
+                          style: TextStyle(
+                            color: AppColors.heroFaint,
                             fontSize: 12,
                           ),
                         ),
@@ -1178,8 +1186,8 @@ class _PeriodSummaryCard extends StatelessWidget {
                               const SizedBox(width: 3),
                               Text(
                                 '${s.toPay}: ${fmt.format(toPay)}',
-                                style: const TextStyle(
-                                  color: Colors.white70,
+                                style: TextStyle(
+                                  color: AppColors.heroMuted,
                                   fontSize: 12,
                                 ),
                               ),
@@ -1956,7 +1964,7 @@ class _SummaryPill extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: selected ? Colors.black45 : Colors.black26,
+            color: selected ? AppColors.heroPillSelected : AppColors.heroPill,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: selected ? color : Colors.transparent,
@@ -1973,15 +1981,15 @@ class _SummaryPill extends StatelessWidget {
                   children: [
                     Text(
                       label,
-                      style: const TextStyle(
-                        color: Colors.white54,
+                      style: TextStyle(
+                        color: AppColors.heroMuted,
                         fontSize: 11,
                       ),
                     ),
                     Text(
                       value,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: AppColors.heroText,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                       ),

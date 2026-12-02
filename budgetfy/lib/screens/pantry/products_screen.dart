@@ -83,7 +83,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       ),
       floatingActionButton: FloatingActionButton(
         backgroundColor: AppColors.primaryPurple,
-        foregroundColor: Colors.white,
+        foregroundColor: AppColors.onPrimary,
         onPressed:
             () => showProductSheet(context, initialName: _query.text.trim()),
         child: const Icon(Icons.add_rounded),

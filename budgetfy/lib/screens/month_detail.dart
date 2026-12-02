@@ -72,7 +72,7 @@ class MonthDetail extends StatelessWidget {
                   initialDate: DateTime(year, month),
                 ),
             backgroundColor: AppColors.primaryPurple,
-            child: const Icon(Icons.add, color: Colors.white),
+            child: Icon(Icons.add, color: AppColors.onPrimary),
           ),
         );
       },
@@ -161,7 +161,7 @@ class MonthDetail extends StatelessWidget {
             label: Text(s.addTransaction),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primaryPurple,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.onPrimary,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
               ),

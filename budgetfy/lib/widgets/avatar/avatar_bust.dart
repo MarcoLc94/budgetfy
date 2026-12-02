@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../avatar/avatar_controller.dart';
 import '../../avatar/avatar_gender.dart';
+import '../../core/app_theme.dart';
 import '../../providers/settings_provider.dart';
 import 'avatar_view.dart';
 
@@ -50,8 +51,11 @@ class AvatarBust extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: Colors.black26,
-        border: Border.all(color: Colors.white30, width: 1.5),
+        color: AppColors.heroPill,
+        border: Border.all(
+          color: AppColors.heroFaint.withValues(alpha: 0.5),
+          width: 1.5,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child:
