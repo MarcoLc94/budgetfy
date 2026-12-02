@@ -7,51 +7,42 @@ class AppColors {
   static void setDark(bool value) => _dark = value;
   static bool get isDark => _dark;
 
-  // ── Marca (logo kawaii de Mi presupuesto) ──────────────────────────────
-  // Verde lima del "mi", rosa del cerdito, azul marino de "presupuesto" y el
-  // dorado de la moneda.
-  static const brandLime = Color(0xFF7DC73D);
-  static const brandPink = Color(0xFFF59AAE);
-  static const brandNavy = Color(0xFF13203B);
-  static const brandGold = Color(0xFFF5B623);
-
-  /// Color principal (botones, selección). Se llama así por compatibilidad:
-  /// ahora es el verde lima de la marca. Sobre él va [onPrimary].
-  static Color get primaryPurple => _dark ? brandLime : const Color(0xFF5FAE22);
+  static Color get primaryPurple => const Color(0xFF673BB7);
   static Color get primary => primaryPurple;
 
-  /// Texto e íconos sobre el color principal (marino: se lee bien sobre lima).
-  static Color get onPrimary => brandNavy;
-
-  /// Acento (íconos destacados, enlaces). Por compatibilidad conserva el
-  /// nombre anterior; ahora es el rosa del cerdito.
+  /// Texto e íconos sobre el color principal.
+  static Color get onPrimary => Colors.white;
   static Color get lightPurple =>
-      _dark ? const Color(0xFFF5A3B5) : const Color(0xFFC9445F);
+      _dark ? const Color(0xFF9C68E0) : const Color(0xFF7E4FD1);
   static Color get accent => lightPurple;
   static Color get mintGreen =>
       _dark ? const Color(0xFF92E3A9) : const Color(0xFF1F9D57);
   static Color get darkBg =>
-      _dark ? const Color(0xFF0E1424) : const Color(0xFFF4F7F1);
+      _dark ? const Color(0xFF0D0D1A) : const Color(0xFFF4F4FB);
   static Color get surfaceBg =>
-      _dark ? const Color(0xFF131B2E) : const Color(0xFFFFFFFF);
+      _dark ? const Color(0xFF16162A) : const Color(0xFFFFFFFF);
   static Color get cardBg =>
-      _dark ? const Color(0xFF1A2439) : const Color(0xFFFFFFFF);
+      _dark ? const Color(0xFF1E1E38) : const Color(0xFFFFFFFF);
 
   // ── Tarjeta principal de balance ("hero") ───────────────────────────────
-  // Oscuro: marino con brillo verde. Claro: lima muy pálido con texto marino.
+  // Oscuro: el degradado morado de siempre con texto blanco. Claro: lila
+  // pálido con texto oscuro (antes quedaba morado con texto blanco fijo).
   static List<Color> get heroGradient =>
       _dark
-          ? const [Color(0xFF24452A), Color(0xFF13203B)]
-          : const [Color(0xFFE3F4D2), Color(0xFFFFFFFF)];
-  static Color get heroText => _dark ? Colors.white : brandNavy;
+          ? [
+            primaryPurple.withValues(alpha: 0.8),
+            primaryPurple.withValues(alpha: 0.4),
+          ]
+          : const [Color(0xFFE9E1F8), Color(0xFFFFFFFF)];
+  static Color get heroText => _dark ? Colors.white : const Color(0xFF1B1B2F);
   static Color get heroMuted =>
-      _dark ? Colors.white70 : const Color(0xFF3F4A60);
+      _dark ? Colors.white70 : const Color(0xFF4A4A68);
   static Color get heroFaint =>
-      _dark ? Colors.white38 : const Color(0xFF6A7488);
+      _dark ? Colors.white38 : const Color(0xFF75758F);
   static Color get heroPill => _dark ? Colors.black26 : const Color(0xB3FFFFFF);
   static Color get heroPillSelected => _dark ? Colors.black45 : Colors.white;
   static Color get heroBorder =>
-      _dark ? Colors.transparent : const Color(0xFFD5E8C2);
+      _dark ? Colors.transparent : const Color(0xFFDCD0F3);
 
   static Color get incomeGreen =>
       _dark ? const Color(0xFF92E3A9) : const Color(0xFF1F9D57);
@@ -67,11 +58,12 @@ class AppColors {
       _dark ? const Color(0xFF4DD9E8) : const Color(0xFF00838F);
   static Color get savingsBlue =>
       _dark ? const Color(0xFF5AB0FF) : const Color(0xFF2F7FD6);
-  static Color get textPrimary => _dark ? const Color(0xFFFFFFFF) : brandNavy;
+  static Color get textPrimary =>
+      _dark ? const Color(0xFFFFFFFF) : const Color(0xFF1B1B2F);
   static Color get textSecondary =>
-      _dark ? const Color(0xFFAFB8CC) : const Color(0xFF5A6478);
+      _dark ? const Color(0xFFB0B0CC) : const Color(0xFF5C5C7A);
   static Color get divider =>
-      _dark ? const Color(0xFF2A3550) : const Color(0xFFDDE3D6);
+      _dark ? const Color(0xFF2A2A48) : const Color(0xFFDDDDEA);
 }
 
 class AppTheme {
@@ -85,9 +77,7 @@ class AppTheme {
       seedColor: AppColors.primaryPurple,
       brightness: brightness,
       primary: AppColors.primaryPurple,
-      onPrimary: AppColors.onPrimary,
-      secondary: AppColors.accent,
-      onSecondary: AppColors.brandNavy,
+      secondary: AppColors.mintGreen,
       surface: AppColors.surfaceBg,
     ),
     scaffoldBackgroundColor: AppColors.darkBg,

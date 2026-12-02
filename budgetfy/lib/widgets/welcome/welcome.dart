@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../core/app_theme.dart';
 import 'cards/card_1.dart';
 import 'cards/card_2.dart';
 import 'cards/card_3.dart';
@@ -72,8 +71,7 @@ class _WelcomeState extends State<Welcome> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      // Azul marino de la marca.
-      backgroundColor: AppColors.brandNavy,
+      backgroundColor: Colors.deepPurple,
       body: Column(
         children: [
           // Slide area — tap advances, swipe navigates
