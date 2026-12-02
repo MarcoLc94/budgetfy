@@ -1,7 +1,9 @@
 # Ficha de Play Store (es-MX)
 
 ## Nombre de la app (máx. 30)
-Mi presupuesto
+Space: Mi presupuesto
+
+(Sin emojis ni emoticones: la política de metadatos de Play los prohíbe en el nombre.)
 
 ## Descripción breve (máx. 80)
 Controla gastos, ingresos y tu despensa. Tus datos se quedan en tu teléfono.

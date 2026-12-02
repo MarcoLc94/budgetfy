@@ -61,7 +61,7 @@ Para cada actualización sube el número en `pubspec.yaml`
 
 ## 3. Play Console
 
-1. **Crear app**: nombre "Mi presupuesto", idioma español (México), app,
+1. **Crear app** (hecho 2026-12-02): nombre "Space: Mi presupuesto", idioma español (México), app,
    gratuita. Acepta las declaraciones.
 2. **Configurar la app** (panel → tareas):
    - Política de privacidad: URL pública de `privacy-policy.md`.
