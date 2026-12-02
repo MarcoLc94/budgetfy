@@ -42,4 +42,4 @@ datos se envían y cómo borrarlos.
 
 ## Contacto
 
-Si tienes dudas sobre esta política: **[correo de contacto]**
+Si tienes dudas sobre esta política: **mlop.dev@outlook.com**
