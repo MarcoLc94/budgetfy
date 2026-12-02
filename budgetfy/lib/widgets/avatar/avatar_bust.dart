@@ -17,7 +17,10 @@ class AvatarBust extends StatelessWidget {
   /// Nivel financiero −3…+3. Aún sin uso: los estados llegan en otra fase.
   final int level;
 
-  const AvatarBust({super.key, this.size = 90, this.level = 0});
+  /// Al tocarlo (p. ej. abrir la vista del personaje).
+  final VoidCallback? onTap;
+
+  const AvatarBust({super.key, this.size = 90, this.level = 0, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +45,7 @@ class AvatarBust extends StatelessWidget {
       WidgetsBinding.instance.addPostFrameCallback((_) => c.show(gender));
     }
 
-    return Container(
+    final bust = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
@@ -55,6 +58,15 @@ class AvatarBust extends StatelessWidget {
           controller == null
               ? placeholder
               : AvatarView(controller: controller, placeholder: placeholder),
+    );
+    if (onTap == null) return bust;
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: bust,
+      ),
     );
   }
 }

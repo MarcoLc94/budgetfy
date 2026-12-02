@@ -26,6 +26,7 @@ class AvatarController extends ChangeNotifier {
   String? _loadedPath;
   AnimationClip? _idle;
   PerspectiveCamera _camera = _fallbackCamera();
+  PerspectiveCamera _fullBody = _fallbackFullBody();
   int _seq = 0;
   bool _disposed = false;
 
@@ -38,6 +39,9 @@ class AvatarController extends ChangeNotifier {
 
   /// Cámara de retrato (cabeza y hombros) ajustada a un cuadro 1:1.
   PerspectiveCamera get camera => _camera;
+
+  /// Cámara de cuerpo completo (para una vista vertical).
+  PerspectiveCamera get fullBodyCamera => _fullBody;
 
   /// ¿El modelo trae la animación idle? (los GLB actuales sí).
   bool get hasIdleAnimation => _idle != null;
@@ -79,6 +83,7 @@ class AvatarController extends ChangeNotifier {
         debugPrint('Avatar ${gender.name}: no trae la animación $idleClip');
       }
       _camera = portraitCameraFor(node);
+      _fullBody = fullBodyCameraFor(node);
       _setStatus(AvatarStatus.ready);
     } catch (e, st) {
       if (_isStale(seq)) return;
@@ -138,6 +143,29 @@ class AvatarController extends ChangeNotifier {
       target: vm.Vector3(eye.x, centerY, 0),
     );
   }
+
+  /// Cuerpo completo: de los pies a la cabeza con margen, centrado en el
+  /// modelo y desde el mismo lado que la cámara de retrato (−Z).
+  static PerspectiveCamera fullBodyCameraFor(Node model, {double fovY = 0.5}) {
+    final bounds = model.combinedWorldBounds;
+    final minY = bounds?.min.y ?? 0.0;
+    final maxY = bounds?.max.y ?? 1.75;
+    final cx = bounds == null ? 0.0 : (bounds.min.x + bounds.max.x) / 2;
+    final height = (maxY - minY) * 1.12; // margen arriba y abajo
+    final centerY = (minY + maxY) / 2;
+    final distance = (height / 2) / math.tan(fovY / 2);
+    return PerspectiveCamera(
+      fovRadiansY: fovY,
+      position: vm.Vector3(cx, centerY, -distance),
+      target: vm.Vector3(cx, centerY, 0),
+    );
+  }
+
+  static PerspectiveCamera _fallbackFullBody() => PerspectiveCamera(
+    fovRadiansY: 0.5,
+    position: vm.Vector3(0, 0.88, -3.8),
+    target: vm.Vector3(0, 0.88, 0),
+  );
 
   static PerspectiveCamera _fallbackCamera() => PerspectiveCamera(
     fovRadiansY: 0.42,

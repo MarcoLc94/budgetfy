@@ -4,6 +4,7 @@ import 'cards/card_1.dart';
 import 'cards/card_2.dart';
 import 'cards/card_3.dart';
 import 'cards/card_4.dart';
+import 'cards/card_5.dart';
 
 class Welcome extends StatefulWidget {
   const Welcome({super.key});
@@ -20,7 +21,9 @@ class _WelcomeState extends State<Welcome> {
     Card1(),
     Card2(),
     Card3(),
-    Card4(onFinish: _finish),
+    Card4(onFinish: _nextPage),
+    // Nombre y personaje: el último paso termina la introducción.
+    Card5(onDone: _finish),
   ];
 
   @override
@@ -41,9 +44,8 @@ class _WelcomeState extends State<Welcome> {
         duration: const Duration(milliseconds: 350),
         curve: Curves.easeInOut,
       );
-    } else {
-      _finish();
     }
+    // En el último paso no se avanza tocando: hay que poner el nombre.
   }
 
   Future<void> _finish() async {

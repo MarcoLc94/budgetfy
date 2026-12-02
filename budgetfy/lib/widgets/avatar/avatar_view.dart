@@ -17,11 +17,15 @@ class AvatarView extends StatefulWidget {
   /// Tope de cuadros por segundo (un idle no necesita 60/120).
   final double maxFrameRate;
 
+  /// Encuadre de cuerpo completo en vez del retrato de busto.
+  final bool fullBody;
+
   const AvatarView({
     super.key,
     required this.controller,
     required this.placeholder,
     this.maxFrameRate = 30,
+    this.fullBody = false,
   });
 
   @override
@@ -104,7 +108,7 @@ class _AvatarViewState extends State<AvatarView> with WidgetsBindingObserver {
           case AvatarStatus.ready when scene != null:
             return SceneView(
               scene,
-              camera: c.camera,
+              camera: widget.fullBody ? c.fullBodyCamera : c.camera,
               autoTick: _shouldTick,
               maxFrameRate: widget.maxFrameRate,
               loadingBuilder: (context, progress) => widget.placeholder,

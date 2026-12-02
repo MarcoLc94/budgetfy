@@ -10,7 +10,10 @@ class Card2 extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Image.asset('assets/images/Finance-app.gif', height: 320),
+          // Se encoge en pantallas bajas para que el texto y el botón quepan.
+          Flexible(
+            child: Image.asset('assets/images/Finance-app.gif', height: 320),
+          ),
           const SizedBox(height: 32),
 
           const Text(

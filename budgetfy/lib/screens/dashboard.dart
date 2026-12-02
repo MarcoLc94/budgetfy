@@ -11,6 +11,7 @@ import '../widgets/avatar/avatar_bust.dart';
 import '../widgets/common/add_transaction_sheet.dart';
 import '../widgets/common/modules_panel.dart';
 import '../widgets/common/paid_chip.dart';
+import 'avatar_screen.dart';
 import 'day_detail.dart';
 import 'month_detail.dart';
 import 'period_detail.dart';
@@ -800,7 +801,18 @@ class _DashboardState extends State<Dashboard> {
                           ),
                         ),
                         const SizedBox(width: 10),
-                        const AvatarBust(size: 90),
+                        AvatarBust(
+                          size: 90,
+                          onTap:
+                              () => openAvatar(
+                                context,
+                                Period(
+                                  DateTime(finance.year, month, 1),
+                                  DateTime(finance.year, month + 1, 0),
+                                ),
+                                '${s.monthsFull[month - 1]} ${finance.year}',
+                              ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -1179,7 +1191,15 @@ class _PeriodSummaryCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              const AvatarBust(size: 90),
+              AvatarBust(
+                size: 90,
+                onTap:
+                    () => openAvatar(
+                      context,
+                      period,
+                      periodRangeLabel(s, period, type),
+                    ),
+              ),
             ],
           ),
           const SizedBox(height: 14),
