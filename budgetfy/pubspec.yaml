@@ -29,18 +29,23 @@ dev_dependencies:
   flutter_lints: ^5.0.0
   flutter_launcher_icons: ^0.14.3
   sqflite_common_ffi: ^2.4.7
+  # Solo para tool/make_logos.dart (preparar logos).
+  image: ^4.5.4
 
 
 flutter_launcher_icons:
   android: true
   ios: true
   image_path: "assets/logo/mipresupuesto_icon.png"
-  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_background: "#673BB7"
   adaptive_icon_foreground: "assets/logo/mipresupuesto_icon.png"
   # Margen para que Android no recorte la moneda ni los destellos al
   # aplicar la forma del ícono (círculo, gota, etc.).
   adaptive_icon_foreground_inset: 16
   min_sdk_android: 21
+  # iOS no admite íconos con transparencia: se rellena con el morado.
+  remove_alpha_ios: true
+  background_color_ios: "#673BB7"
   web:
     generate: false
 
