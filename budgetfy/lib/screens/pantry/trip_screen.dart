@@ -10,6 +10,7 @@ import '../../providers/settings_provider.dart';
 import '../../services/pantry_service.dart';
 import 'pantry_widgets.dart';
 import 'product_sheet.dart';
+import '../../widgets/cloud/cloud_account.dart';
 
 /// Una despensa en sus tres estados:
 /// - Creada: lista con precios estimados (o reales si ya los sabes).
@@ -515,6 +516,17 @@ class _TripScreenState extends State<TripScreen> {
         context,
         trip.isClosed ? '${s.pantryTicket} · $place' : place,
         actions: [
+          // Compartir con colaboradores: requiere cuenta (aún no disponible).
+          IconButton(
+            tooltip: s.cloudShareTooltip,
+            icon: Icon(
+              Icons.group_add_outlined,
+              color: AppColors.textSecondary.withValues(alpha: 0.5),
+            ),
+            onPressed:
+                () =>
+                    requireCloudAccount(context, message: s.cloudRequiredShare),
+          ),
           PopupMenuButton<String>(
             icon: Icon(Icons.more_vert_rounded, color: AppColors.textPrimary),
             color: AppColors.surfaceBg,

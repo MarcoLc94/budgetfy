@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
@@ -127,19 +128,20 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
           ),
-          // Herramienta de diagnóstico del render 3D (temporal).
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              icon: const Icon(Icons.biotech_outlined, size: 16),
-              label: const Text('Diagnóstico 3D'),
-              onPressed:
-                  () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const AvatarLab()),
-                  ),
+          // Herramienta de diagnóstico del render 3D: solo en desarrollo.
+          if (kDebugMode)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                icon: const Icon(Icons.biotech_outlined, size: 16),
+                label: const Text('Diagnóstico 3D'),
+                onPressed:
+                    () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const AvatarLab()),
+                    ),
+              ),
             ),
-          ),
           _SettingSection(
             icon: Icons.backup_outlined,
             title: s.backup,

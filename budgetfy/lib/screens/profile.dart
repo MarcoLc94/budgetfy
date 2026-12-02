@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/app_theme.dart';
+import '../widgets/cloud/cloud_account.dart';
 import '../providers/settings_provider.dart';
 import 'settings.dart';
 
@@ -160,6 +161,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
             ),
+            const SizedBox(height: 28),
+            const CloudAccountCard(),
           ],
         ),
       ),
