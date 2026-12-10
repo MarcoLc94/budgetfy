@@ -1,9 +1,10 @@
 # Política de privacidad de Mi presupuesto
 
-Última actualización: 2 de diciembre de 2026
+Última actualización: 10 de diciembre de 2026
 
 Mi presupuesto ("la app") es una herramienta de presupuesto personal. Esta
-política explica qué pasa con tu información.
+política explica qué pasa con tu información. Versión publicada:
+https://marcolc94.github.io/budgetfy/mipresupuesto/privacidad.html
 
 ## Qué datos maneja la app
 
@@ -14,20 +15,36 @@ idioma, personaje).
 
 ## Dónde se guardan
 
-**Solo en tu teléfono.** La app no tiene acceso a internet y no envía tus
-datos a ningún servidor, ni a nosotros ni a terceros. No usamos analíticas,
-publicidad ni rastreadores.
+**En tu teléfono.** La app funciona completa sin cuenta y sin internet. Si no
+vinculas una cuenta, tus datos no salen de tu teléfono.
 
-## Respaldos
+## Cuenta en la nube (opcional)
 
-Si usas "Exportar respaldo", la app crea un archivo con tus datos que tú
-decides dónde guardar o con quién compartir. Ese archivo queda bajo tu
-control.
+Si vinculas tu cuenta de Google para respaldar tus datos y usarlos en otro
+teléfono:
+
+- **Qué recibimos de Google:** nombre, correo e identificador de la cuenta.
+  No recibimos tu contraseña ni otros datos de tu cuenta.
+- **Qué se guarda en nuestro servidor:** una copia de los datos que capturas
+  (movimientos, conceptos, despensas, productos y existencias) y tu @usuario.
+- **Para qué:** solo respaldo y sincronización entre tus teléfonos. No se
+  venden, no se comparten con terceros, no se usan para publicidad.
+- **Cómo viajan:** cifrados (HTTPS). Servidor alojado en Railway.
+
+No usamos analíticas, publicidad ni rastreadores.
+
+## Respaldos en archivo
+
+"Exportar respaldo" crea un archivo que tú guardas o compartes donde decidas.
 
 ## Borrar tus datos
 
-Puedes borrar movimientos y listas desde la app, o eliminar todo
-desinstalándola o borrando los datos de la app en los ajustes de Android.
+- **En la nube:** Perfil → Cuenta en la nube → "Borrar mi cuenta en la nube"
+  (borra de inmediato cuenta y datos del servidor), o escribe al correo de
+  contacto.
+- **En tu teléfono:** desde la app, desinstalándola o borrando los datos de la
+  app en Android.
+- "Cerrar sesión" deja de respaldar en ese teléfono, pero no borra nada.
 
 ## Niños
 
@@ -35,11 +52,9 @@ La app no está dirigida a menores de 13 años.
 
 ## Cambios
 
-Si en una versión futura agregamos funciones en línea opcionales (por
-ejemplo, respaldo en la nube o listas compartidas con tu cuenta de Google),
-actualizaremos esta política antes de publicarla y te explicaremos qué
-datos se envían y cómo borrarlos.
+Si cambiamos lo que se envía al servidor (por ejemplo, despensas compartidas),
+actualizaremos esta política antes de publicar esa versión.
 
 ## Contacto
 
-Si tienes dudas sobre esta política: **mlop.dev@outlook.com**
+**mlop.dev@outlook.com**
