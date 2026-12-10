@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Solo para la cuenta en la nube (opcional): respaldo y sincronización. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="Mi presupuesto"
         android:name="${applicationName}"

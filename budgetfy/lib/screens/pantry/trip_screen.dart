@@ -516,16 +516,22 @@ class _TripScreenState extends State<TripScreen> {
         context,
         trip.isClosed ? '${s.pantryTicket} · $place' : place,
         actions: [
-          // Compartir con colaboradores: requiere cuenta (aún no disponible).
+          // Compartir con colaboradores: requiere cuenta (llega en la siguiente versión).
           IconButton(
             tooltip: s.cloudShareTooltip,
             icon: Icon(
               Icons.group_add_outlined,
               color: AppColors.textSecondary.withValues(alpha: 0.5),
             ),
-            onPressed:
-                () =>
-                    requireCloudAccount(context, message: s.cloudRequiredShare),
+            onPressed: () {
+              if (!cloudLinked(context)) {
+                requireCloudAccount(context, message: s.cloudRequiredShare);
+                return;
+              }
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(content: Text(s.cloudSoon)));
+            },
           ),
           PopupMenuButton<String>(
             icon: Icon(Icons.more_vert_rounded, color: AppColors.textPrimary),

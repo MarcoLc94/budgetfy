@@ -5,6 +5,7 @@ import '../models/concept.dart';
 import '../models/payment_allocation.dart';
 import '../models/recurring_series.dart';
 import '../models/transaction.dart';
+import '../sync/sync_schema.dart';
 import 'pantry_service.dart';
 import 'recurrence.dart';
 
@@ -129,7 +130,7 @@ class DatabaseService {
     final dbPath = join(await getDatabasesPath(), fileName);
     return openDatabase(
       dbPath,
-      version: 11,
+      version: 12,
       onCreate: (db, _) async {
         await db.execute(_createTransactions);
         await db.execute(_createSeries);
@@ -138,6 +139,7 @@ class DatabaseService {
         await _seedCategories(db);
         await PantryService.createTables(db);
         await _createAllocationTables(db);
+        await createSyncSchema(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -185,6 +187,10 @@ class DatabaseService {
         if (oldVersion < 11) {
           // Pagos con origen (qué ingreso pagó qué deuda).
           await _createAllocationTables(db);
+        }
+        if (oldVersion < 12) {
+          // Respaldo en la nube: sync_id por fila, cola y triggers.
+          await createSyncSchema(db);
         }
       },
     );

@@ -782,12 +782,18 @@ class ExpiryTag extends StatelessWidget {
       children: [
         Icon(Icons.event_busy_outlined, size: 13, color: color),
         const SizedBox(width: 3),
-        Text(
-          text,
-          style: TextStyle(
-            color: color,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
+        // Flexible: el texto cambia con la fecha ("caduca el 10 dic.") y en
+        // pantallas angostas no debe desbordar el renglón.
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: color,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ],

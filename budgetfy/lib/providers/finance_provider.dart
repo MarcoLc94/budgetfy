@@ -136,6 +136,9 @@ class FinanceProvider extends ChangeNotifier {
   /// Recarga la ventana actual (tras agregar/editar/borrar).
   Future<void> _reload() => _loadWindow(_year, _from, _to);
 
+  /// Recarga lo visible (p. ej. tras recibir cambios de la nube).
+  Future<void> reload() => _reload();
+
   Future<void> _loadWindow(int year, DateTime from, DateTime to) async {
     final seq = ++_loadSeq;
     _isLoading = true;
